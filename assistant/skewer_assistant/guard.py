@@ -23,7 +23,8 @@ CHESS_WORDS = re.compile(
     r"pawns?|knights?|bishops?|rooks?|queens?|kings?|pieces?|material|blunders?|mistakes?|inaccurac(y|ies)|tactics?|pin|fork|skewer|sacrifice|"
     r"engine|stockfish|eval|evaluation|winning|losing|draw|better|worse|best|plan|prepare|prep|opponent|rating|elo|blitz|rapid|"
     r"bullet|classical|repertoire|sicilian|french|caro|italian|ruy|spanish|london|gambit|white|black|play|played|plays|"
-    r"lichess|chess\.com|time trouble|clock|accuracy|scout|report|games?|patterns?|human|bot|threats?|traps?|hanging|squares?|files?|diagonals?|checkmate|stalemate|promot\w*|en passant|centipawns?|lines?|variations?|theory|structure)\b",
+    r"lichess|chess\.com|time trouble|clock|accuracy|scout|report|games?|patterns?|human|bot|threats?|traps?|hanging|"
+    r"squares?|files?|diagonals?|checkmate|stalemate|promot\w*|en passant|centipawns?|lines?|variations?|theory|structure)\b",
     re.IGNORECASE,
 )
 SAN = re.compile(r"(?<![\w-])(O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)[+#]?(?![\w-])")

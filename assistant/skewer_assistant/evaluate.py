@@ -25,17 +25,18 @@ import time
 import httpx
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tests"))
-from conftest import NoModels, api_handler  # noqa: E402
+from conftest import NoModels, api_handler
 
-from .agent import Assistant  # noqa: E402
-from .llm import from_env  # noqa: E402
-from .tools import Context, Toolbox  # noqa: E402
+from .agent import Assistant
+from .llm import from_env
+from .tools import Context, Toolbox
 
 
 def run(path: str) -> dict:
     llm = from_env()
     assistant = Assistant(llm, Toolbox("http://api.test", NoModels(), transport=httpx.MockTransport(api_handler)))
-    rows = [json.loads(line) for line in open(path)]
+    with open(path) as f:
+        rows = [json.loads(line) for line in f]
     results = []
     for row in rows:
         c = row["context"]

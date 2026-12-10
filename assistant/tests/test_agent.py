@@ -41,7 +41,7 @@ def test_off_topic_never_reaches_the_model(toolbox):
 def test_tool_errors_reach_the_model(toolbox):
     a = Assistant(FakeLLM(), toolbox)
     evs = run(a, "What does my opponent usually play here?", Context(), [])  # no opponent loaded
-    res = [e for e in evs if e.type == "tool_result"][0]
+    res = next(e for e in evs if e.type == "tool_result")
     assert res.data["ok"] is False and "scout a player" in res.data["error"]
     assert "could not" in evs[-1].data["text"]
 
