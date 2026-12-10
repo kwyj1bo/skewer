@@ -1,0 +1,44 @@
+# Local stack.
+#   docker compose up -d db          database only (development and tests)
+#   docker compose up --build        everything
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: skewer
+      POSTGRES_PASSWORD: skewer
+      POSTGRES_DB: skewer
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skewer"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    command: ["api"]
+    environment: &goenv
+      DATABASE_URL: postgres://skewer:skewer@db:5432/skewer?sslmode=disable
+      HTTP_ADDR: ":8080"
+      PUBLIC_URL: http://localhost:3000
+      TRUST_PROXY: "true"
+      INTERACTIVE_ENGINES: "2"
+    ports: ["127.0.0.1:8088:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "exit 0"]
+
+  worker:
+    build: ./backend
+    command: ["worker"]
+    environment:
+      <<: *goenv
+      BATCH_ENGINES: "4"
+      WORKER_CONCURRENCY: "2"
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:

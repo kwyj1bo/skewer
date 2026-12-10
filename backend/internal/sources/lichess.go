@@ -128,6 +128,14 @@ func (g lichessGame) toGame() (Game, bool) {
 				break
 			}
 			switch {
+			case a.Mate != nil && *a.Mate == 0:
+				// Mate on the board. After ply i+1 Black is to move when
+				// i+1 is odd, so Black is the side that got mated.
+				cp := -1000
+				if (i+1)%2 == 1 {
+					cp = 1000
+				}
+				out.SourceEvals[i] = &chessx.Eval{CP: cp}
 			case a.Mate != nil:
 				m := *a.Mate
 				out.SourceEvals[i] = &chessx.Eval{Mate: &m}
