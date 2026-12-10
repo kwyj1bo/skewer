@@ -74,7 +74,7 @@ def build(threads: Threads | None = None, assistant: Assistant | None = None) ->
         dsn = os.environ.get("DATABASE_URL")
         state["threads"] = threads or (PgThreads(dsn) if dsn else MemoryThreads())
         models = HumanModels(os.environ.get("MODELS_DIR", "../frontend/public/models"))
-        state["assistant"] = assistant or Assistant(from_env(), Toolbox(os.environ.get("SKEWER_API_URL", "http://127.0.0.1:8088"), models))
+        state["assistant"] = assistant or Assistant(from_env(), Toolbox(os.environ.get("SKEWER_API_URL", "http://127.0.0.1:8088"), models, dsn=dsn))
         state["models"] = models
         state["locks"] = defaultdict(threading.Lock)
         state["bucket"] = Bucket(rate=float(os.environ.get("ASSISTANT_RPM", "20")), burst=5)

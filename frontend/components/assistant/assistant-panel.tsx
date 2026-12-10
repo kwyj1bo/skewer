@@ -20,6 +20,8 @@ const TOOL_LABEL: Record<string, string> = {
   opponent_moves: "Looking up their games",
   scout_report: "Reading the report",
   similar_mistakes: "Finding similar mistakes",
+  opening_knowledge: "Reading opening theory",
+  query_games: "Querying their games",
   validator: "Re-checking moves",
 };
 

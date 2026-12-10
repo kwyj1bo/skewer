@@ -89,6 +89,7 @@ class FakeLLM:
 
     RULES = (
         (("opponent", "they play", "he play", "she play", "their move", "usually play"), ("opponent_moves", {})),
+        (("idea", "plan in", "what is this opening", "theory", "name of"), ("opening_knowledge", {})),
         (("opening", "repertoire"), ("scout_report", {"section": "openings"})),
         (("pattern", "tactic", "miss"), ("scout_report", {"section": "patterns"})),
         (("mistake", "blunder"), ("scout_report", {"section": "mistakes"})),
@@ -109,8 +110,10 @@ class FakeLLM:
         for keys, (tool, args) in self.RULES:
             if any(k in question for k in keys):
                 a = dict(args)
-                if tool in ("position_facts", "engine_eval", "human_eval", "opponent_moves"):
+                if tool in ("position_facts", "engine_eval", "human_eval", "opponent_moves", "opening_knowledge"):
                     a["fen"] = fen
+                if tool == "opening_knowledge":
+                    a["query"] = _user_text(last)
                 if tool == "human_eval":
                     a["rating"] = _context_rating(last) or 1500
                 calls.append((tool, a))
@@ -155,6 +158,12 @@ class FakeLLM:
                 h = ", ".join(f"{p['piece']} on {p['square']}" for p in data["hangingPieces"]) or "nothing"
                 parts.append(f"{data['sideToMove'].capitalize()} to move. Material balance {data['material']['balance']:+d}. Hanging: {h}."
                              + (f" Mate in one: {', '.join(data['mateInOne'])}." if data["mateInOne"] else ""))
+            elif isinstance(data, dict) and "passages" in data:
+                if data["passages"]:
+                    p = data["passages"][0]
+                    parts.append(f"{p['text'][:240]} [1] ({p['source']}: {p['title']})")
+                else:
+                    parts.append("I found nothing on this opening.")
             elif isinstance(data, dict) and "played" in data:
                 parts.append(f"After {' '.join(data['played'])} the position is {data['fen']}." if data.get("ok")
                              else f"{data.get('illegal')} is not legal there.")

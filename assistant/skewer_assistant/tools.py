@@ -16,7 +16,7 @@ from typing import Any
 import chess
 import httpx
 
-from . import facts
+from . import facts, sql
 from .human import HumanModels
 
 
@@ -67,6 +67,20 @@ TOOLS: list[dict] = [
         "input_schema": _schema({"section": {"type": "string", "enum": ["summary", "openings", "mistakes", "patterns", "priorities", "phases"]}}),
     },
     {
+        "name": "opening_knowledge",
+        "description": "Searches opening references (Wikibooks Chess Opening Theory and the Lichess openings table) for the ideas, "
+                       "plans and names behind an opening. Uses the board position as well as your query. Cite passages as [1], [2] "
+                       "with their source when you use them.",
+        "input_schema": _schema({"query": {"type": "string", "description": "What to look up, e.g. 'main ideas for Black'."}, "fen": FEN}),
+    },
+    {
+        "name": "query_games",
+        "description": "Runs one read-only SQL SELECT (Postgres) over the scouted opponent's own games, for questions the report "
+                       "does not answer (e.g. score by opening as Black, blunders when short of time). Tables:" + sql.SCHEMA_DOC
+                       + "Aggregate where you can; at most 200 rows come back.",
+        "input_schema": _schema({"sql": {"type": "string"}}),
+    },
+    {
         "name": "similar_mistakes",
         "description": "The opponent's other mistakes in positions that look most similar to one of their mistakes "
                        "(nearest neighbours of the pattern network's embedding).",
@@ -101,6 +115,8 @@ class ToolError(Exception):
 class Toolbox:
     api_url: str
     models: HumanModels
+    openings: object | None = None  # rag.OpeningIndex; loaded lazily
+    dsn: str | None = None  # Postgres, for query_games
     timeout: float = 15.0
     transport: httpx.BaseTransport | None = None  # tests inject a mock transport
     _http: httpx.Client = field(init=False)
@@ -188,6 +204,31 @@ class Toolbox:
         if section == "priorities":
             return {"aimFor": rep.get("priorities"), "avoid": rep.get("avoid")}
         return {"phases": rep.get("phases")}
+
+    def _opening_knowledge(self, a: dict, ctx: Context) -> dict:
+        if self.openings is None:
+            from .rag import OpeningIndex
+            try:
+                self.openings = OpeningIndex.load()
+            except FileNotFoundError as e:
+                raise ToolError("the opening references are not installed") from e
+        hits = self.openings.search(a.get("query", ""), fen=a.get("fen") or ctx.fen, k=5)
+        return {"passages": [{"n": i + 1, "title": h.doc["title"], "source": h.doc["source"], "url": h.doc["url"],
+                              "text": h.doc["text"][:700]} for i, h in enumerate(hits)]}
+
+    def _query_games(self, a: dict, ctx: Context) -> dict:
+        if ctx.player_id is None:
+            raise ToolError("no opponent is loaded: scout a player first")
+        if not self.dsn:
+            raise ToolError("game queries are not available here")
+        import psycopg
+        try:
+            with psycopg.connect(self.dsn, connect_timeout=5) as conn:
+                return sql.run(conn, ctx.player_id, a.get("sql", ""))
+        except sql.SQLRejected as e:
+            raise ToolError(str(e)) from e
+        except psycopg.OperationalError as e:
+            raise ToolError("the game database is unreachable") from e
 
     def _similar_mistakes(self, a: dict, ctx: Context) -> dict:
         r = self._http.get(f"/api/mistakes/{int(a['gameId'])}/{int(a['ply'])}/similar")

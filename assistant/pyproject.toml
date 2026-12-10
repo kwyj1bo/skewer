@@ -12,6 +12,8 @@ dependencies = [
     "onnxruntime>=1.32.0",
     "psycopg-pool>=3.3.4",
     "psycopg[binary]>=3.3.10",
+    "scikit-learn>=1.10.0",
+    "sqlglot>=30.40.0",
     "sse-starlette>=3.7.1",
     "uvicorn[standard]>=0.56.0",
 ]
