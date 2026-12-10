@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/kwyj1bo/skewer/backend/internal/config"
+
 	"github.com/kwyj1bo/skewer/backend/internal/engine"
+	"github.com/kwyj1bo/skewer/backend/internal/sources"
 	"github.com/kwyj1bo/skewer/backend/internal/store"
 	"github.com/kwyj1bo/skewer/backend/internal/testutil"
 )
@@ -247,4 +250,137 @@ func TestScoutEventsStream(t *testing.T) {
 		t.Fatalf("unknown scout: want 404, got %d", r.StatusCode)
 	}
 	r.Body.Close()
+}
+
+func TestBotEndpoints(t *testing.T) {
+	ts, s := newTestServer(t, nil)
+	ctx := context.Background()
+	p, err := store.UpsertPlayer(ctx, s.store.Pool, "chesscom", "botty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.SetRatings(ctx, p.ID, map[string]int{"blitz": 1400}); err != nil {
+		t.Fatal(err)
+	}
+	get := func() map[string]any {
+		r, err := http.Get(fmt.Sprintf("%s/api/players/%d/bot", ts.URL, p.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&out)
+		return out
+	}
+	// Chess.com 1400 is about Lichess 1700.
+	if out := get(); out["baseModel"] != "base-1500" || out["bot"] != nil {
+		t.Fatalf("before training: %v", out)
+	}
+	for i := 0; i < 2; i++ {
+		resp, out := postJSON(t, fmt.Sprintf("%s/api/players/%d/bot", ts.URL, p.ID), map[string]any{})
+		if resp.StatusCode != 202 || out["queued"] != (i == 0) {
+			t.Fatalf("train request %d: %d %v", i, resp.StatusCode, out)
+		}
+	}
+	if job := get()["job"].(map[string]any); job["status"] != "queued" {
+		t.Fatalf("job state: %v", job)
+	}
+	var botID int64
+	if err := s.store.Pool.QueryRow(ctx, `INSERT INTO bot_models (player_id, base_model, personal, games, positions, temperature, onnx, sha256, metrics)
+		VALUES ($1, 'base-1500', true, 80, 3000, 1.1, '\x01020304', 'abc', '{}') RETURNING id`, p.ID).Scan(&botID); err != nil {
+		t.Fatal(err)
+	}
+	out := get()
+	if out["modelUrl"] != fmt.Sprintf("/api/bots/%d.onnx", botID) {
+		t.Fatalf("modelUrl: %v", out["modelUrl"])
+	}
+	r, err := http.Get(ts.URL + out["modelUrl"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := new(bytes.Buffer)
+	_, _ = body.ReadFrom(r.Body)
+	r.Body.Close()
+	if r.StatusCode != 200 || body.Len() != 4 || r.Header.Get("ETag") != `"abc"` {
+		t.Fatalf("model download: %d %d %q", r.StatusCode, body.Len(), r.Header.Get("ETag"))
+	}
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+out["modelUrl"].(string), nil)
+	req.Header.Set("If-None-Match", `"abc"`)
+	r2, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2.Body.Close()
+	if r2.StatusCode != http.StatusNotModified {
+		t.Fatalf("want 304, got %d", r2.StatusCode)
+	}
+}
+
+func TestBaseModelFor(t *testing.T) {
+	cases := []struct {
+		platform string
+		ratings  map[string]int
+		tc, want string
+	}{
+		{"lichess", map[string]int{"blitz": 1200}, "", "base-1100"},
+		{"lichess", map[string]int{"blitz": 1600, "rapid": 2000}, "rapid", "base-1900"},
+		{"chesscom", map[string]int{"blitz": 1600}, "", "base-1900"},
+		{"upload", nil, "", "base-1100"},
+	}
+	for _, c := range cases {
+		if got := BaseModelFor(c.platform, c.ratings, c.tc); got != c.want {
+			t.Errorf("%v: got %s want %s", c, got, c.want)
+		}
+	}
+}
+
+func TestSimilarMistakes(t *testing.T) {
+	ts, s := newTestServer(t, nil)
+	ctx := context.Background()
+	g := sources.Game{Platform: "lichess", ExternalID: "sim1", URL: "https://lichess.org/sim1", Rated: true, TimeClass: "blitz",
+		TimeControl: "180+0", PlayedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+		White: sources.Side{Username: "simw", Rating: 1500}, Black: sources.Side{Username: "simb", Rating: 1500},
+		Result: "0-1", SAN: []string{"e4", "e5", "Qh5", "Nc6", "Qxe5", "Nxe5"}}
+	var gameID int64
+	if err := s.store.InTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		gameID, _, err = store.InsertGame(ctx, tx, g)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	vec := func(a, b float64) string {
+		v := make([]string, 64)
+		for i := range v {
+			v[i] = "0"
+		}
+		v[0], v[1] = fmt.Sprint(a), fmt.Sprint(b)
+		return "[" + strings.Join(v, ",") + "]"
+	}
+	// White's moves at plies 1, 3, 5; embeddings make ply 3 the nearest to ply 1.
+	for ply, emb := range map[int]string{1: vec(1, 0), 3: vec(0.9, 0.1), 5: vec(0, 1)} {
+		if _, err := s.store.Pool.Exec(ctx, `INSERT INTO mistakes (game_id, ply, mover_id, hash_before, judgement, win_drop, played_uci, best_uci, phase)
+			SELECT game_id, ply, mover_id, hash_before, 'mistake', 0.25, move_uci, NULL, phase FROM game_moves WHERE game_id = $1 AND ply = $2`, gameID, ply); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.store.Pool.Exec(ctx, `INSERT INTO mistake_embeddings (game_id, ply, player_id, embedding, missed, allowed, model)
+			SELECT game_id, ply, mover_id, $3::vector, '{"fork": 0.7}', '{}', 'test' FROM mistakes WHERE game_id = $1 AND ply = $2`, gameID, ply, emb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := http.Get(fmt.Sprintf("%s/api/mistakes/%d/1/similar", ts.URL, gameID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Body.Close()
+	var out struct {
+		Similar []similarMistake `json:"similar"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&out)
+	if len(out.Similar) != 2 || out.Similar[0].Ply != 3 || out.Similar[0].Played != "Qh5" || out.Similar[0].Missed["fork"] != 0.7 {
+		t.Fatalf("unexpected: %+v", out.Similar)
+	}
+	if out.Similar[0].Similarity <= out.Similar[1].Similarity {
+		t.Fatalf("results must be ordered by similarity: %+v", out.Similar)
+	}
 }

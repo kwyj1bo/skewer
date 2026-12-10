@@ -78,9 +78,13 @@ func (s *Server) handleCreateScout(w http.ResponseWriter, r *http.Request) {
 
 	// Load shedding: refuse new work when the queue is already long.
 	if depth, err := queue.Depth(r.Context(), s.store.Pool); err == nil {
+		// Only scout jobs count: ML jobs run in a separate worker and must
+		// not block new scouts if that worker is slow or down.
 		total := 0
-		for _, n := range depth {
-			total += n
+		for kind, n := range depth {
+			if strings.HasPrefix(kind, "scout.") {
+				total += n
+			}
 		}
 		if total >= s.cfg.MaxQueuedJobs {
 			w.Header().Set("Retry-After", "30")
