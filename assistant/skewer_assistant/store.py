@@ -66,3 +66,27 @@ class PgThreads:
                    WHERE id = %s""",
                 (psycopg.types.json.Jsonb(messages), turns, model, json.dumps(usage or {"input": 0}), thread_id),
             )
+
+
+class PgPreps:
+    """Prep plans and documents; the full state is one JSON body per row."""
+
+    def __init__(self, pool: ConnectionPool):
+        self.pool = pool
+
+    def save(self, prep: dict) -> None:
+        with self.pool.connection() as c:
+            c.execute(
+                """INSERT INTO prep_docs (id, scout_id, status, body) VALUES (%s, %s, %s, %s)
+                   ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, body = EXCLUDED.body, updated_at = now()""",
+                (prep["id"], prep["scoutId"], prep["status"], psycopg.types.json.Jsonb(prep)),
+            )
+
+    def load(self, prep_id: str) -> dict | None:
+        try:
+            uuid.UUID(prep_id)
+        except ValueError:
+            return None
+        with self.pool.connection() as c:
+            row = c.execute("SELECT body FROM prep_docs WHERE id = %s", (prep_id,)).fetchone()
+        return row[0] if row else None

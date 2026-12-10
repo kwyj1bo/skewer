@@ -22,7 +22,8 @@ from . import facts
 from .agent import Assistant, Event
 from .human import HumanModels
 from .llm import from_env
-from .store import MemoryThreads, PgThreads, Threads
+from .prep import PrepService
+from .store import MemoryThreads, PgPreps, PgThreads, Threads
 from .tools import Context, Toolbox
 
 log = logging.getLogger("skewer.assistant")
@@ -44,6 +45,16 @@ class AskIn(BaseModel):
 
 class NewThreadIn(BaseModel):
     scoutId: str | None = None
+
+
+class PrepIn(BaseModel):
+    scoutId: str
+    myColor: str = Field(pattern="^(white|black)$")
+    opponent: str = Field(default="Opponent", max_length=60)
+
+
+class ApproveIn(BaseModel):
+    keep: list[str] = Field(max_length=10)
 
 
 class Bucket:
@@ -78,6 +89,9 @@ def build(threads: Threads | None = None, assistant: Assistant | None = None) ->
         state["models"] = models
         state["locks"] = defaultdict(threading.Lock)
         state["bucket"] = Bucket(rate=float(os.environ.get("ASSISTANT_RPM", "20")), burst=5)
+        a = state["assistant"]
+        threads_store = state["threads"]
+        state["prep"] = PrepService(a.llm, a.toolbox, store=PgPreps(threads_store.pool) if isinstance(threads_store, PgThreads) else None)
         log.info("assistant ready", extra={"llm": state["assistant"].llm.name})
         yield
 
@@ -124,6 +138,42 @@ def build(threads: Threads | None = None, assistant: Assistant | None = None) ->
                 lock.release()
 
         return EventSourceResponse(iterate_in_threadpool(run()), headers={"Cache-Control": "no-cache, no-transform"})
+
+    @app.post("/assistant/prep")
+    def new_prep(body: PrepIn, request: Request):
+        """Step 1: a plan from the report (no model call). The user approves it before anything is written."""
+        _limit(request)
+        try:
+            p = state["prep"].create(body.scoutId, body.myColor, body.opponent)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return p.to_dict()
+
+    @app.get("/assistant/prep/{prep_id}")
+    def get_prep(prep_id: str):
+        p = state["prep"].get(prep_id)
+        if p is None:
+            raise HTTPException(404, "Unknown plan.")
+        return p.to_dict()
+
+    @app.post("/assistant/prep/{prep_id}/approve")
+    def approve_prep(prep_id: str, body: ApproveIn, request: Request):
+        """Step 2: the approved sections are written in parallel; returns the finished document."""
+        _limit(request)
+        try:
+            p = state["prep"].approve(prep_id, body.keep)
+        except KeyError as e:
+            raise HTTPException(404, "Unknown plan.") from e
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+        except RuntimeError as e:
+            raise HTTPException(502, str(e)) from e
+        return p.to_dict()
+
+    def _limit(request: Request):
+        client = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
+        if not state["bucket"].allow(client):
+            raise HTTPException(429, "Too many requests. Wait a moment.")
 
     return app
 

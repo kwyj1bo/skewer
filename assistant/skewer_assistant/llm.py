@@ -102,6 +102,8 @@ class FakeLLM:
 
     def complete(self, system: str, messages: list[dict], tools: list[dict]) -> Reply:
         last = messages[-1]
+        if not tools:  # a writing call (prep sections): restate the data it was given
+            return Reply([{"type": "text", "text": self._write(_user_text(last))}], "end_turn", {"input": 0, "output": 0}, self.name)
         if isinstance(last["content"], list) and any(b.get("type") == "tool_result" for b in last["content"]):
             return Reply([{"type": "text", "text": self._answer(last["content"])}], "end_turn", {"input": 0, "output": 0}, self.name)
         question = _user_text(last).lower()
@@ -129,6 +131,23 @@ class FakeLLM:
             seen.add(tool)
             blocks.append({"type": "tool_use", "id": f"fake_{len(messages)}_{i}", "name": tool, "input": a})
         return Reply(blocks[:3], "tool_use", {"input": 0, "output": 0}, self.name)
+
+    @staticmethod
+    def _write(brief: str) -> str:
+        try:
+            b = json.loads(brief)
+        except ValueError:
+            return brief[:400]
+        data = b.get("data", {})
+        lines = [b.get("goal", "")]
+        for key, val in sorted(data.items()):
+            if isinstance(val, list) and val:
+                for item in val[:4]:
+                    if isinstance(item, dict):
+                        lines.append("- " + ", ".join(f"{k}: {v}" for k, v in sorted(item.items()) if not isinstance(v, (dict, list)) and k != "fen"))
+            elif isinstance(val, (str, int, float)):
+                lines.append(f"- {key}: {val}")
+        return "\n".join(lines)
 
     @staticmethod
     def _answer(results: list[dict]) -> str:

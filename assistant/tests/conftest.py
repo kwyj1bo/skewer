@@ -8,12 +8,16 @@ from skewer_assistant.tools import Toolbox
 
 REPORT = {
     "timeClass": "blitz", "gamesAnalysed": 40, "overall": {"games": 40, "wins": 20, "draws": 4, "losses": 16},
-    "asWhite": {}, "asBlack": {}, "avgOpponentRating": 1600, "accuracy": 81.5, "clock": {}, "conversion": {}, "insights": ["Struggles in endgames."],
+    "asWhite": {}, "asBlack": {}, "avgOpponentRating": 1600, "accuracy": 81.5, "conversion": {}, "insights": ["Struggles in endgames."],
     "openingsAsWhite": [{"family": "Italian Game", "name": "Italian Game", "eco": "C50", "record": {"games": 12}}],
     "openingsAsBlack": [{"family": "Sicilian Defense", "name": "Sicilian Defense", "eco": "B20", "record": {"games": 15}}],
-    "repertoire": {}, "phases": [], "priorities": [{"title": "Steer into endgames"}], "avoid": [],
+    "repertoire": {}, "phases": [], "avoid": [],
+    "priorities": [{"youPlay": "white", "line": "Sicilian Defense", "games": 15, "oppScore": 0.3, "confidence": "medium",
+                    "reason": "Steer into endgames: they score 30% here"}],
     "mistakes": [{"gameId": 1, "ply": 21, "moveNumber": "11.", "played": "Qd2", "best": "Nd5", "judgement": "blunder", "phase": "middlegame",
                   "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "playerColor": "white"}],
+    "clock": {"movesWithClock": 900, "movesUnderPressure": 80, "errorRateUnderPressure": 0.12, "errorRateNormal": 0.04,
+              "gamesInTimeTrouble": 9, "lossesOnTime": 3},
     "patterns": {"headline": ["Most often misses forks (5 of 20 mistakes)."], "mistakes": 20, "missed": [], "allowed": [], "clusters": []},
 }
 

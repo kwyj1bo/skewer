@@ -9,7 +9,8 @@ Two sources, both with a citation URL per passage:
 
     uv run python -m skewer_assistant.corpus --out data/openings.jsonl
 
-Fetching is polite: one page at a time, at most one request per second.
+Fetching is polite: one page at a time, one request per 1.5 s, maxlag set,
+retries honour Retry-After, and pages are cached so reruns fetch nothing.
 Page text is stored as data; nothing in it is ever treated as instructions.
 """
 
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import os
@@ -33,6 +35,42 @@ API = "https://en.wikibooks.org/w/api.php"
 UA = "skewer-corpus/0.1 (open-source chess study tool)"
 MAX_PLIES = 6
 MAX_CHARS = 1200
+CACHE = os.path.join(os.path.dirname(__file__), "..", "data", "wikibooks_cache")
+
+
+def fetch_page(client: httpx.Client, title: str, pace: list[float], tries: int = 5) -> dict | None:
+    """One page, cached on disk. Retries 429/5xx with backoff, honouring Retry-After."""
+    path = os.path.join(CACHE, hashlib.sha1(title.encode()).hexdigest() + ".json")
+    if os.path.exists(path):
+        with open(path) as f:
+            return json.load(f)
+    for attempt in range(tries):
+        wait = 1.5 - (time.monotonic() - pace[0])
+        if wait > 0:
+            time.sleep(wait)
+        pace[0] = time.monotonic()
+        try:
+            r = client.get(API, params={"action": "query", "format": "json", "prop": "extracts|info", "inprop": "url",
+                                        "explaintext": 1, "redirects": 1, "titles": title, "maxlag": 5})
+        except httpx.HTTPError:
+            time.sleep(2 ** attempt)
+            continue
+        if r.status_code == 429 or r.status_code >= 500 or "maxlag" in r.text[:200]:
+            ra = r.headers.get("retry-after", "")
+            time.sleep(float(ra) if ra.replace(".", "", 1).isdigit() else 5 * 2 ** attempt)
+            continue
+        if r.status_code != 200:
+            return None
+        try:
+            page = next(iter(r.json()["query"]["pages"].values()))
+        except (ValueError, KeyError, StopIteration):
+            return None
+        os.makedirs(CACHE, exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(page, f)
+        return page
+    print(f"gave up on {title}", file=sys.stderr)
+    return None
 
 
 def epd(board: chess.Board) -> str:
@@ -109,20 +147,11 @@ def fetch_wikibooks(openings: list[dict], limit: int, client: httpx.Client) -> l
             seqs.setdefault(key, o["name"] if n == len(o["sans"]) else "")
     # Shallow lines first: they are the most visited pages and the most general.
     order = sorted(seqs, key=lambda k: (len(k), k))[:limit]
-    docs, last = [], 0.0
+    docs, pace = [], [0.0]
     for i, key in enumerate(order):
-        wait = 1.0 - (time.monotonic() - last)
-        if wait > 0:
-            time.sleep(wait)
-        last = time.monotonic()
         title = wikibooks_title(list(key))
-        try:
-            r = client.get(API, params={"action": "query", "format": "json", "prop": "extracts|info", "inprop": "url",
-                                        "explaintext": 1, "redirects": 1, "titles": title})
-            r.raise_for_status()
-            page = next(iter(r.json()["query"]["pages"].values()))
-        except (httpx.HTTPError, ValueError, KeyError) as e:
-            print(f"skip {title}: {type(e).__name__}", file=sys.stderr)
+        page = fetch_page(client, title, pace)
+        if page is None:
             continue
         extract = page.get("extract") or ""
         if not extract.strip():

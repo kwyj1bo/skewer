@@ -20,11 +20,13 @@ import chess
 from .rag import OpeningIndex
 
 CONFIGS = {
-    "bm25": ("bm25",),
-    "dense (LSA)": ("dense",),
-    "bm25 + dense": ("bm25", "dense"),
-    "position only": ("position",),
-    "hybrid (all three)": ("position", "bm25", "dense"),
+    "bm25": (("bm25",), 1.0),
+    "dense (LSA)": (("dense",), 1.0),
+    "bm25 + dense": (("bm25", "dense"), 1.0),
+    "position only": (("position",), 1.0),
+    "hybrid, plain RRF": (("position", "bm25", "dense"), 1.0),
+    "hybrid, position x2": (("position", "bm25", "dense"), 2.0),
+    "hybrid, position x3": (("position", "bm25", "dense"), 3.0),
 }
 
 
@@ -33,7 +35,7 @@ def run(golden: str, corpus: str | None = None) -> dict:
     with open(golden) as f:
         rows = [json.loads(line) for line in f]
     out = {}
-    for name, rankers in CONFIGS.items():
+    for name, (rankers, weight) in CONFIGS.items():
         stats = {"all": [], "named": [], "board": []}
         for r in rows:
             fen = None
@@ -42,7 +44,7 @@ def run(golden: str, corpus: str | None = None) -> dict:
                 for m in r["boardMoves"]:
                     b.push_san(m)
                 fen = b.fen()
-            hits = index.search(r["query"], fen=fen, k=10, rankers=rankers)
+            hits = index.search(r["query"], fen=fen, k=10, rankers=rankers, position_weight=weight)
             rel = [i for i, h in enumerate(hits) if h.doc.get("moves") == r["target"]]
             rr = 1 / (rel[0] + 1) if rel else 0.0
             rec = 1.0 if rel and rel[0] < 5 else 0.0

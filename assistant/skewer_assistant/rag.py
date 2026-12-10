@@ -27,6 +27,9 @@ import numpy as np
 
 CORPUS = os.path.join(os.path.dirname(__file__), "..", "corpus", "openings.jsonl")
 RRF_K = 60
+# An exact position match is the strongest evidence there is; weighted RRF keeps vague text
+# ("plans?") from outvoting it. Chosen as 2 a priori, then checked on the eval set (see rag_eval).
+POSITION_WEIGHT = 2.0
 TOKEN = re.compile(r"O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|[a-z]+", re.IGNORECASE)
 STOP = frozenset("a an the of and or to in on at for is are was be by with as it its this that from into than then their there".split())  # noqa: SIM905
 
@@ -147,7 +150,7 @@ class OpeningIndex:
         return out[:n]
 
     def search(self, query: str, fen: str | None = None, moves: list[str] | None = None, k: int = 5,
-               rankers: tuple[str, ...] = ("position", "bm25", "dense")) -> list[Hit]:
+               rankers: tuple[str, ...] = ("position", "bm25", "dense"), position_weight: float = POSITION_WEIGHT) -> list[Hit]:
         lists = {}
         if "position" in rankers:
             lists["position"] = self.rank_position(fen, moves)
@@ -158,8 +161,9 @@ class OpeningIndex:
         fused: dict[int, float] = defaultdict(float)
         ranks: dict[int, dict] = defaultdict(dict)
         for name, ids in lists.items():
+            w = position_weight if name == "position" else 1.0
             for r, i in enumerate(ids):
-                fused[i] += 1.0 / (RRF_K + r + 1)
+                fused[i] += w / (RRF_K + r + 1)
                 ranks[i][name] = r + 1
         top = sorted(fused.items(), key=lambda kv: -kv[1])[:k]
         return [Hit(self.docs[i], s, ranks[i]) for i, s in top]
