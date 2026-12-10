@@ -18,6 +18,7 @@ import (
 	"github.com/kwyj1bo/skewer/backend/internal/scout"
 	"github.com/kwyj1bo/skewer/backend/internal/sources"
 	"github.com/kwyj1bo/skewer/backend/internal/store"
+	"github.com/kwyj1bo/skewer/backend/internal/watch"
 	"net/http"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -75,10 +76,17 @@ func run(log *slog.Logger) error {
 		Depth:    cfg.AnalysisDepth,
 		Log:      log,
 	}
+	watcher := &watch.Service{Pool: pool, Log: log, Hour: cfg.WatchlistHourUTC}
+	handlers := svc.Handlers()
+	for k, h := range watcher.Handlers() {
+		handlers[k] = h
+	}
+	go watcher.Run(ctx, 5*time.Minute)
+
 	host, _ := os.Hostname()
 	runner := &queue.Runner{
 		Pool: pool, Log: log, ID: fmt.Sprintf("%s-%d", host, os.Getpid()),
-		Concurrency: cfg.WorkerConcurrency, Lease: cfg.JobLease, Handlers: svc.Handlers(),
+		Concurrency: cfg.WorkerConcurrency, Lease: cfg.JobLease, Handlers: handlers,
 		Hooks: queue.Hooks{OnDone: func(kind string, d time.Duration, outcome string) {
 			metrics.Jobs.WithLabelValues(kind, outcome).Inc()
 			metrics.JobSeconds.WithLabelValues(kind).Observe(d.Seconds())

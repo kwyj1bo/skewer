@@ -69,6 +69,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/auth/lichess/callback", s.handleCallback)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/me", s.handleMe)
+	mux.HandleFunc("GET /api/watchlist", s.handleWatchlist)
+	mux.HandleFunc("POST /api/watchlist", s.handleWatch)
+	mux.HandleFunc("DELETE /api/watchlist/{player}", s.handleUnwatch)
+	mux.HandleFunc("POST /api/notifications/read", s.handleReadNotifications)
 
 	var h http.Handler = mux
 	h = s.withRateLimit(h)
