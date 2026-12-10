@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kwyj1bo/skewer/backend/internal/config"
 	"github.com/kwyj1bo/skewer/backend/internal/engine"
@@ -217,4 +218,33 @@ func TestSafeReturnTo(t *testing.T) {
 			t.Errorf("%q: got %q want %q", in, got, want)
 		}
 	}
+}
+
+func TestScoutEventsStream(t *testing.T) {
+	ts, _ := newTestServer(t, nil)
+	_, sc := postJSON(t, ts.URL+"/api/scouts", map[string]any{"platform": "lichess", "username": "streamer", "maxGames": 20})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/scouts/"+sc["id"].(string)+"/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type %q", ct)
+	}
+	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "no-transform") {
+		t.Fatalf("SSE must be marked no-transform so proxies don't buffer it, got %q", cc)
+	}
+	buf := make([]byte, 256)
+	n, _ := resp.Body.Read(buf)
+	if !strings.Contains(string(buf[:n]), `"status":"queued"`) {
+		t.Fatalf("first event should carry the current state, got %q", buf[:n])
+	}
+	r, _ := http.Get(ts.URL + "/api/scouts/00000000-0000-0000-0000-000000000000/events")
+	if r.StatusCode != 404 {
+		t.Fatalf("unknown scout: want 404, got %d", r.StatusCode)
+	}
+	r.Body.Close()
 }

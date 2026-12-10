@@ -119,7 +119,8 @@ func (s *Server) handleScoutEvents(w http.ResponseWriter, r *http.Request) {
 	defer unsubscribe()
 
 	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
+	// no-transform stops proxies and compression middleware from buffering the stream.
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)

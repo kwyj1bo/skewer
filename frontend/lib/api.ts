@@ -1,0 +1,44 @@
+// Thin client for the Go API. In the browser, /api is proxied to the
+// backend by next.config.ts, so cookies and CORS stay same-origin.
+import type { BookMove, EngineLine, Scout } from "./types";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public retryAfter?: number) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const ra = Number(res.headers.get("retry-after")) || undefined;
+    throw new ApiError(res.status, body?.error ?? `Request failed (${res.status})`, ra);
+  }
+  return body as T;
+}
+
+export const api = {
+  createScout: (b: { platform: string; username: string; timeClass: string; maxGames: number }) =>
+    call<Scout>("/api/scouts", { method: "POST", body: JSON.stringify(b) }),
+  scout: (id: string) => call<Scout>(`/api/scouts/${id}`),
+  book: (playerId: number, fen: string, timeClass?: string) => {
+    const q = new URLSearchParams({ fen });
+    if (timeClass && timeClass !== "all") q.set("timeClass", timeClass);
+    return call<{ total: number; moves: BookMove[] }>(`/api/players/${playerId}/moves?${q}`);
+  },
+  analyse: (fen: string, multiPv = 3, moveTimeMs = 500, signal?: AbortSignal) =>
+    call<{ lines: EngineLine[]; gameOver?: string }>("/api/analyse", {
+      method: "POST", body: JSON.stringify({ fen, multiPv, moveTimeMs }), signal,
+    }),
+  upload: async (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/uploads", { method: "POST", body: fd });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, body?.error ?? "Upload failed");
+    return body as { games: number; added: number; players: { username: string; games: number }[] };
+  },
+  me: () => call<{ user: { id: number; username: string } | null }>("/api/me"),
+  logout: () => call<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+};

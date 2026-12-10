@@ -155,9 +155,9 @@ type Priority struct {
 	Line       string  `json:"line"`
 	Games      int     `json:"games"`
 	Share      float64 `json:"share"`
-	HisScore   float64 `json:"hisScore"`
-	HisLow     float64 `json:"hisScoreLow"`
-	HisHigh    float64 `json:"hisScoreHigh"`
+	HisScore   float64 `json:"oppScore"`
+	HisLow     float64 `json:"oppScoreLow"`
+	HisHigh    float64 `json:"oppScoreHigh"`
 	Confidence string  `json:"confidence"` // high, medium or low
 	Value      float64 `json:"value"`
 	Reason     string  `json:"reason"`
@@ -575,12 +575,12 @@ func priorities(rep Report) (aim, avoid []Priority) {
 			case ol.Record.Score < 0.5:
 				p.Value = round3(share * (1 - ol.Record.Score))
 				p.Confidence = confidence(ol.Record.ScoreHigh < 0.5, ol.Record.ScoreHigh < 0.65)
-				p.Reason = fmt.Sprintf("He scores %.0f%% over %d games here.", 100*ol.Record.Score, n)
+				p.Reason = fmt.Sprintf("Opponent scores %.0f%% over %d games here.", 100*ol.Record.Score, n)
 				aim = append(aim, p)
 			case ol.Record.Score > 0.6:
 				p.Value = round3(share * ol.Record.Score)
 				p.Confidence = confidence(ol.Record.ScoreLow > 0.5, ol.Record.ScoreLow > 0.35)
-				p.Reason = fmt.Sprintf("He scores %.0f%% over %d games here.", 100*ol.Record.Score, n)
+				p.Reason = fmt.Sprintf("Opponent scores %.0f%% over %d games here.", 100*ol.Record.Score, n)
 				avoid = append(avoid, p)
 			}
 		}
@@ -659,10 +659,10 @@ func insights(rep Report) []string {
 	}
 	cv := rep.Conversion
 	if cv.WinningGames >= 5 && cv.Rate != nil && *cv.Rate < 65 {
-		out = append(out, fmt.Sprintf("Struggles to convert: won only %d of %d games where he was clearly winning. Don't resign bad positions early.", cv.Converted, cv.WinningGames))
+		out = append(out, fmt.Sprintf("Struggles to convert: won only %d of %d games where they were clearly winning. Don't resign bad positions early.", cv.Converted, cv.WinningGames))
 	}
 	if cv.LosingGames >= 5 && cv.SaveRate != nil && *cv.SaveRate >= 35 {
-		out = append(out, fmt.Sprintf("Dangerous when worse: saved %d of %d clearly lost games. Finish him off carefully.", cv.Saved, cv.LosingGames))
+		out = append(out, fmt.Sprintf("Dangerous when worse: saved %d of %d clearly lost games. Do not relax when you are winning.", cv.Saved, cv.LosingGames))
 	}
 	if len(rep.Avoid) > 0 && rep.Avoid[0].Confidence != "low" {
 		a := rep.Avoid[0]
