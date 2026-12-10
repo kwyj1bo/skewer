@@ -48,7 +48,7 @@ export type Report = {
   conversion: { winningGames: number; converted: number; rate?: number; losingGames: number; saved: number; saveRate?: number };
   endings: { [kind: string]: number };
   mistakes: Mistake[]; priorities: Priority[]; avoid: Priority[]; insights: string[];
-  patterns: unknown[];
+  patterns: Patterns | null;
 };
 
 export type ScoutStatus = "queued" | "fetching" | "analysing" | "done" | "failed";
@@ -61,3 +61,26 @@ export type Scout = {
 export type BookMove = { uci: string; san: string; count: number; score: number; lastPlayed: string };
 
 export type EngineLine = { move: string; san: string; cp: number; mate?: number; pv: string[]; pvSan: string[] | null; depth: number };
+
+export type BotMetrics = {
+  base_model: string; personal: boolean; games: number; train_positions: number; val_positions: number;
+  base: { top1: number; top3: number; nll: number }; tuned: { top1: number; top3: number; nll: number };
+  temperature: number;
+};
+
+export type BotInfo = {
+  baseModel: string;
+  modelUrl?: string;
+  bot?: { id: number; baseModel: string; personal: boolean; games: number; positions: number; temperature: number; metrics: BotMetrics; createdAt: string };
+  job?: { status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };
+};
+
+export type ThemeCount = { theme: string; label: string; count: number; share: number; examples: { gameId: number; ply: number }[] };
+export type Patterns = {
+  mistakes: number; missed: ThemeCount[]; allowed: ThemeCount[]; headline: string[]; threshold: number; model: string;
+  clusters: { size: number; themes: string[]; phase: string; examples: { gameId: number; ply: number }[] }[];
+};
+export type SimilarMistake = {
+  gameId: number; ply: number; fen: string; played: string; playedUci: string; best?: string; bestUci?: string;
+  judgement: string; gameUrl: string; similarity: number; missed: Record<string, number> | null;
+};

@@ -64,3 +64,51 @@ jobs:
       - run: npx eslint app components lib
       - run: npm test
       - run: npx next build
+
+  ml:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: skewer
+          POSTGRES_PASSWORD: skewer
+          POSTGRES_DB: skewer
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U skewer" --health-interval 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://skewer:skewer@localhost:5432/skewer
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: ml/uv.lock
+      - run: uv sync --frozen
+      - run: uv run --group dev ruff check skewer_ml tests
+      - run: uv run --group dev pytest -q
+
+  assistant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: assistant
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: assistant/uv.lock
+      - run: uv sync --frozen
+      - run: uv run --group dev ruff check skewer_assistant tests
+      - run: uv run --group dev pytest -q
+      # Golden set on the deterministic fake model: guards routing and tool plumbing.
+      - run: uv run python -m skewer_assistant.evaluate --min-route 1.0 --min-tools 1.0
+        env:
+          SKEWER_LLM: fake
