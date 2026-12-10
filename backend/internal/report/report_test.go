@@ -1,0 +1,120 @@
+package report
+
+import (
+	"math"
+	"testing"
+	"time"
+
+	"github.com/kwyj1bo/skewer/backend/internal/chessx"
+	"github.com/kwyj1bo/skewer/backend/internal/store"
+)
+
+func makeGame(t *testing.T, id int64, whiteID, blackID int64, result string, sans []string, clocks []int) store.Game {
+	t.Helper()
+	plies, err := chessx.ReplaySAN(sans)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := store.Game{ID: id, URL: "https://example.org/g", WhiteID: whiteID, BlackID: blackID, Result: result,
+		TimeClass: "blitz", TimeControl: "180+0", PlayedAt: time.Unix(1_700_000_000+id, 0), WhiteRating: 1500, BlackRating: 1500,
+		Termination: "resign"}
+	g.Opening = chessx.ClassifyOpening(plies).Name
+	for i, p := range plies {
+		m := store.Move{Ply: p.Index, HashBefore: p.HashBefore, HashAfter: p.HashAfter, UCI: p.UCI, SAN: p.SAN, WhiteMoved: p.WhiteMoved, MoverID: whiteID, Phase: string(p.Phase)}
+		if !p.WhiteMoved {
+			m.MoverID = blackID
+		}
+		if i < len(clocks) {
+			c := clocks[i]
+			m.ClockCS = &c
+		}
+		g.Moves = append(g.Moves, m)
+	}
+	return g
+}
+
+func TestBuildFindsBlunderAndOpenings(t *testing.T) {
+	const me, opp = 1, 2
+	sans := []string{"e4", "e5", "Nf3", "Nc6", "Bc4", "Nd4", "Nxe5", "Qg5"}
+	g1 := makeGame(t, 10, me, opp, "0-1", sans, nil)
+	g2 := makeGame(t, 11, opp, me, "0-1", []string{"d4", "d5", "c4", "e6"}, nil)
+
+	evals := map[int64]chessx.Eval{}
+	for _, m := range g1.Moves {
+		evals[m.HashBefore] = chessx.Eval{CP: 30}
+		evals[m.HashAfter] = chessx.Eval{CP: 30}
+	}
+	// 4.Nxe5?? hangs: from +30 before to -500 after White's 7th ply.
+	bad := g1.Moves[6]
+	evals[bad.HashAfter] = chessx.Eval{CP: -500}
+	evals[g1.Moves[7].HashAfter] = chessx.Eval{CP: -600}
+	best := map[int64]string{bad.HashBefore: "e1g1"}
+	fens := map[int64]string{}
+	plies, _ := chessx.ReplaySAN(sans)
+	for _, p := range plies {
+		fens[p.HashBefore] = p.FENBefore
+	}
+
+	res := Build(Input{Player: store.Player{ID: me, Username: "me"}, TimeClass: "blitz", Games: []store.Game{g1, g2},
+		Evals: evals, BestMoves: best, FENs: fens, Now: time.Unix(0, 0)})
+	r := res.Report
+	if r.GamesAnalysed != 2 || r.Overall.Wins != 1 || r.Overall.Losses != 1 {
+		t.Fatalf("record wrong: %+v", r.Overall)
+	}
+	if len(r.Mistakes) != 1 || r.Mistakes[0].Played != "Nxe5" || r.Mistakes[0].Judgement != "blunder" {
+		t.Fatalf("expected one blunder Nxe5, got %+v", r.Mistakes)
+	}
+	if r.Mistakes[0].Best != "O-O" || r.Mistakes[0].MoveNumber != "4." || r.Mistakes[0].EvalAfter != -500 {
+		t.Fatalf("mistake details wrong: %+v", r.Mistakes[0])
+	}
+	if len(res.Mistakes) != 1 || res.Mistakes[0].MoverID != me {
+		t.Fatalf("stored mistakes wrong: %+v", res.Mistakes)
+	}
+	if len(r.OpeningsWhite) != 1 || len(r.OpeningsBlack) != 1 || r.OpeningsBlack[0].Family != "Queen's Gambit Declined" {
+		t.Fatalf("openings wrong: white %+v black %+v", r.OpeningsWhite, r.OpeningsBlack)
+	}
+	if r.Repertoire.FirstMoveAsWhite[0].Move != "e4" || r.Repertoire.RepliesAsBlack["d4"][0].Move != "d5" {
+		t.Fatalf("repertoire wrong: %+v", r.Repertoire)
+	}
+	if r.Phases[0].Phase != "opening" || r.Phases[0].Blunders != 1 {
+		t.Fatalf("phase stats wrong: %+v", r.Phases[0])
+	}
+}
+
+func TestClockPressure(t *testing.T) {
+	const me, opp = 1, 2
+	sans := []string{"e4", "e5", "Nf3", "Nc6"}
+	// My clock: 170 s after move 1, then 20 s after move 2 (so move 2 was
+	// made with 170 s and is not under pressure; nothing after).
+	g := makeGame(t, 1, me, opp, "1-0", sans, []int{17000, 17000, 2000, 16000})
+	evals := map[int64]chessx.Eval{}
+	for _, m := range g.Moves {
+		evals[m.HashBefore] = chessx.Eval{}
+		evals[m.HashAfter] = chessx.Eval{}
+	}
+	r := Build(Input{Player: store.Player{ID: me}, Games: []store.Game{g}, Evals: evals}).Report
+	if r.Clock.MovesWithClock != 2 || r.Clock.MovesUnderPressure != 0 {
+		t.Fatalf("clock stats wrong: %+v", r.Clock)
+	}
+}
+
+func TestWilson(t *testing.T) {
+	lo, hi := Wilson(0.5, 100)
+	if math.Abs(lo-0.404) > 0.01 || math.Abs(hi-0.596) > 0.01 {
+		t.Fatalf("wilson(0.5,100) = %f,%f", lo, hi)
+	}
+	lo, hi = Wilson(0, 3)
+	if lo != 0 || hi < 0.5 {
+		t.Fatalf("3 losses should leave a wide interval, got %f,%f", lo, hi)
+	}
+}
+
+func TestEndingKind(t *testing.T) {
+	cases := map[string]string{"mate": "checkmate", "outoftime": "time", "bob won on time": "time", "resign": "resignation",
+		"Game drawn by repetition": "draw", "stalemate": "draw", "bob won - game abandoned": "abandoned", "bob won by checkmate": "checkmate"}
+	for in, want := range cases {
+		if got := EndingKind(in); got != want {
+			t.Errorf("%q: got %s want %s", in, got, want)
+		}
+	}
+}

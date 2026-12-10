@@ -1,30 +1,17 @@
-# Stage 1: Build the Go application
-FROM golang:1.26 AS builder
-
-WORKDIR /app
-
-# Copy the go.mod and go.sum files first to cache dependencies
+# Builds both Go binaries; the same image runs the API or the worker.
+FROM golang:1.26 AS build
+WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-
-# Copy the rest of the backend source code
 COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o /out/api ./cmd/api && \
+    CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o /out/worker ./cmd/worker
 
-# Build the binary using your exact command
-RUN go build -tags netgo -ldflags '-s -w' -o app ./cmd/server
-
-# Stage 2: Create the final lightweight runtime image
 FROM debian:bookworm-slim
-
-# Install Stockfish and CA certificates (needed if your Go app makes HTTPS requests)
-RUN apt-get update && \
-    apt-get install -y stockfish ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
-
-WORKDIR /app
-
-# Copy the compiled Go binary from the builder stage
-COPY --from=builder /app/app .
-
-# Start the application
-CMD ["./app"]
+RUN apt-get update && apt-get install -y --no-install-recommends stockfish ca-certificates && \
+    rm -rf /var/lib/apt/lists/* && useradd --system --uid 10001 skewer
+ENV STOCKFISH_PATH=/usr/games/stockfish
+COPY --from=build /out/api /out/worker /usr/local/bin/
+USER skewer
+EXPOSE 8080
+CMD ["api"]
