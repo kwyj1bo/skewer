@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import PrepPanel from "@/components/prep/prep-panel";
 import PlayBoard from "@/components/board/play-board";
 import { formatEval } from "@/lib/chess";
 import type { Mistake, OpeningLine, Patterns, Priority, Report, SimilarMistake, WDL } from "@/lib/types";
@@ -118,6 +119,12 @@ export default function ReportView({ report: r, scoutId }: { report: Report; sco
           </dl>
         </Section>
       </div>
+
+      {scoutId && (
+        <Section title="Prepare for the game" hint="Skewer drafts a plan from this report. You choose what to keep; each part is then written from the report's numbers.">
+          <PrepPanel scoutId={scoutId} opponent={name} />
+        </Section>
+      )}
 
       <Section title="Patterns in their mistakes" hint="A network trained on 600,000 Lichess puzzles labels the tactic in each mistake: what they missed (before their move) and what they allowed (after it).">
         <PatternsView p={r.patterns} onPick={pick} inReport={(g, p) => r.mistakes.some((m) => m.gameId === g && m.ply === p)} />
