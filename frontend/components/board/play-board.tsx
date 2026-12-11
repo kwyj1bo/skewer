@@ -1,0 +1,601 @@
+"use client";
+
+import { Chess } from "chess.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Chessboard, type Arrow } from "react-chessboard";
+import { api } from "@/lib/api";
+import AssistantPanel from "@/components/assistant/assistant-panel";
+import { formatEval, fullFen, playUci, sampleBook, sideToMove, whiteShare } from "@/lib/chess";
+import { phaseOf, pickHumanMove, type Candidate, type Phase } from "@/lib/bot/guard";
+import { predict, sample, type Prediction } from "@/lib/bot/model";
+import type { BotInfo, BookMove, EngineLine } from "@/lib/types";
+
+export type Opponent = {
+  playerId: number;
+  username: string;
+  /** The colour the scouted player has on this board. */
+  color: "white" | "black";
+  timeClass?: string;
+};
+
+type Node = { fen: string; san?: string; uci?: string; by?: "you" | "book" | "bot" | "engine" };
+
+const BANDS = ["1100", "1500", "1900"] as const;
+const uciOf = (m: { from: string; to: string; promotion?: string }) => m.from + m.to + (m.promotion ?? "");
+
+type Props = {
+  initialFen: string;
+  orientation?: "white" | "black";
+  opponent?: Opponent;
+  /** Arrows for the first position, e.g. the move played (red) and the better move (green). */
+  hintArrows?: Arrow[];
+  startInPlayMode?: boolean;
+  /** Shows the assistant under the board, with the scout it may read. */
+  assistant?: { scoutId?: string; rating?: number };
+};
+
+const GREEN = "rgba(29, 213, 160, 0.85)";
+
+/**
+ * An interactive board. "Analyse" mode lets you move both sides with the
+ * engine running. "Play" mode lets you play against the scouted opponent:
+ * they answer with a move they actually played in that position (weighted
+ * by how often). Once you leave their games, their bot answers: a neural
+ * network trained to predict their moves (or, until one is trained, a
+ * network for players of their rating). The engine is only a last resort.
+ */
+export default function PlayBoard({ initialFen, orientation = "white", opponent, hintArrows, startInPlayMode, assistant }: Props) {
+  const start = fullFen(initialFen);
+  const [line, setLine] = useState<Node[]>([{ fen: start }]);
+  const [cursor, setCursor] = useState(0);
+  const [mode, setMode] = useState<"analyse" | "play">(startInPlayMode && opponent ? "play" : "analyse");
+  const [showEngine, setShowEngine] = useState(true);
+  const [engine, setEngine] = useState<{ fen: string; lines: EngineLine[] } | null>(null);
+  const [book, setBook] = useState<{ fen: string; moves: BookMove[]; total: number } | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [status, setStatus] = useState<string>("");
+  const [thinking, setThinking] = useState(false);
+  const [botInfo, setBotInfo] = useState<BotInfo | null>(null);
+  const [band, setBand] = useState<(typeof BANDS)[number]>("1500");
+  const [human, setHuman] = useState<{ fen: string; url: string; pred: Prediction } | null>(null);
+  const [showHuman, setShowHuman] = useState(true);
+  const [flipped, setFlipped] = useState(false);
+
+  // Which network plays for the opponent (or for "a player of this rating").
+  const modelUrl = opponent ? (botInfo ? botInfo.modelUrl ?? `/models/${botInfo.baseModel}.onnx` : null) : `/models/base-${band}.onnx`;
+  const temperature = botInfo?.bot?.temperature ?? 1;
+  const modelLabel = opponent
+    ? botInfo?.bot?.personal ? `${opponent.username}'s bot` : `a ${botInfo?.baseModel.replace("base-", "")}-level model`
+    : `a ${band}-level player`;
+
+  const fen = line[cursor].fen;
+  const game = useMemo(() => new Chess(fen), [fen]);
+  const turn = sideToMove(fen);
+  const atEnd = cursor === line.length - 1;
+  const gameOver = game.isGameOver();
+
+  const push = useCallback((uci: string, by: Node["by"]) => {
+    const g = new Chess(line[cursor].fen);
+    const mv = playUci(g, uci);
+    if (!mv) return false;
+    const next = [...line.slice(0, cursor + 1), { fen: g.fen(), san: mv.san, uci: mv.lan, by }];
+    setLine(next);
+    setCursor(next.length - 1);
+    setSelected(null);
+    return true;
+  }, [line, cursor]);
+
+  // Engine lines for the current position (debounced, cancelled on change).
+  useEffect(() => {
+    if (!showEngine || gameOver) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      api.analyse(fen, 3, 500, ctl.signal)
+        .then((r) => setEngine({ fen, lines: r.lines }))
+        .catch(() => {});
+    }, 250);
+    return () => { clearTimeout(t); ctl.abort(); };
+  }, [fen, showEngine, gameOver]);
+
+  // The opponent's book for the current position.
+  useEffect(() => {
+    if (!opponent) return;
+    let live = true;
+    api.book(opponent.playerId, fen, opponent.timeClass)
+      .then((r) => live && setBook({ fen, moves: r.moves, total: r.total }))
+      .catch(() => live && setBook({ fen, moves: [], total: 0 }));
+    return () => { live = false; };
+  }, [fen, opponent]);
+
+  // Bot / model info for the opponent; refreshes while training runs.
+  useEffect(() => {
+    if (!opponent) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let started = false;
+    const load = (): Promise<void> => api.bot(opponent.playerId, opponent.timeClass).then((b) => {
+      if (!live) return;
+      setBotInfo(b);
+      if (!b.bot && !b.job && !started) {
+        // Nobody has trained this player's bot yet: start now, so the next game plays like them.
+        started = true;
+        void api.trainBot(opponent.playerId, opponent.timeClass).then(load).catch(() => {});
+        return;
+      }
+      if (b.job && (b.job.status === "queued" || b.job.status === "running")) timer = setTimeout(load, 5000);
+    }).catch(() => {});
+    void load();
+    return () => { live = false; clearTimeout(timer); };
+  }, [opponent]);
+
+  // The human-like view: what this kind of player would play here, and how often they win from here.
+  useEffect(() => {
+    if (!showHuman || gameOver || !modelUrl) return;
+    let live = true;
+    predict(modelUrl, game).then((pred) => live && setHuman({ fen, url: modelUrl, pred })).catch(() => {});
+    return () => { live = false; };
+  }, [fen, game, gameOver, modelUrl, showHuman]);
+
+  // In play mode, answer for the opponent when it is their move.
+  const replying = useRef(false);
+  useEffect(() => {
+    if (mode !== "play" || !opponent || !atEnd || gameOver || turn !== opponent.color) return;
+    if (!book || book.fen !== fen || replying.current) return;
+    replying.current = true;
+    setThinking(true);
+    const go = async () => {
+      try {
+        const pick = sampleBook(book.moves);
+        if (pick) {
+          await new Promise((r) => setTimeout(r, 350));
+          push(pick.uci, "book");
+          setStatus(`${opponent.username} played ${pick.san} here in ${pick.count} of ${book.total} games.`);
+          return;
+        }
+        if (modelUrl) {
+          try {
+            const pred = await predict(modelUrl, game);
+            const rates = botInfo?.errorRates;
+            if (rates) {
+              // The guard needs the engine; if the engine is busy or rate
+              // limited, the bot's own choice below still plays.
+              const guarded = await guardedMove(fen, game, pred, rates, temperature).catch(() => null);
+              if (guarded) {
+                push(guarded.uci, guarded.by);
+                setStatus(guarded.describe(opponent.username, modelLabel));
+                return;
+              }
+            }
+            const pickBot = sample(pred.moves, temperature, 8);
+            await new Promise((r) => setTimeout(r, 250));
+            push(uciOf(pickBot.move), "bot");
+            setStatus(`Out of ${opponent.username}'s games: ${modelLabel} played ${pickBot.move.san} (${Math.round(pickBot.p * 100)}% likely).`);
+            return;
+          } catch {
+            // fall through to the engine
+          }
+        }
+        const r = await api.analyse(fen, 1, 400);
+        if (r.lines[0]) {
+          push(r.lines[0].move, "engine");
+          setStatus(`Out of ${opponent.username}'s games: the engine answered ${r.lines[0].san} (the bot model could not load).`);
+        }
+      } catch {
+        setStatus("Could not get a reply. Try again.");
+      } finally {
+        replying.current = false;
+        setThinking(false);
+      }
+    };
+    void go();
+  }, [mode, opponent, atEnd, gameOver, turn, book, fen, push, modelUrl, game, temperature, modelLabel, botInfo]);
+
+  const canMove = (color: "white" | "black") => {
+    if (mode === "analyse") return true;
+    return atEnd && !thinking && opponent !== undefined && color !== opponent.color;
+  };
+
+  const tryMove = (from: string, to: string) => {
+    const piece = game.get(from as never);
+    if (!piece || !canMove(piece.color === "w" ? "white" : "black")) return false;
+    const promo = piece.type === "p" && (to[1] === "8" || to[1] === "1") ? "q" : "";
+    const ok = push(from + to + promo, "you");
+    if (ok) setStatus("");
+    return ok;
+  };
+
+  // Keyboard navigation through the line.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+      if (e.key === "ArrowLeft") setCursor((c) => Math.max(0, c - 1));
+      if (e.key === "ArrowRight") setCursor((c) => Math.min(line.length - 1, c + 1));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [line.length]);
+
+  const lines = engine?.fen === fen ? engine.lines : [];
+  const top = lines[0];
+  const arrows: Arrow[] = cursor === 0 && hintArrows ? hintArrows
+    : showEngine && top ? [{ startSquare: top.move.slice(0, 2), endSquare: top.move.slice(2, 4), color: GREEN }] : [];
+
+  const squareStyles: Record<string, React.CSSProperties> = {};
+  const last = line[cursor].uci;
+  if (last) {
+    squareStyles[last.slice(0, 2)] = { background: "rgba(255, 214, 90, 0.35)" };
+    squareStyles[last.slice(2, 4)] = { background: "rgba(255, 214, 90, 0.45)" };
+  }
+  if (selected) {
+    squareStyles[selected] = { background: "rgba(29, 213, 160, 0.45)" };
+    for (const m of game.moves({ square: selected as never, verbose: true })) {
+      squareStyles[m.to] = { background: "radial-gradient(circle, rgba(29,213,160,.55) 22%, transparent 24%)" };
+    }
+  }
+
+  const share = top ? whiteShare(top.cp, top.mate) : 0.5;
+  const humanPred = human && human.fen === fen && human.url === modelUrl ? human.pred : null;
+  const bookMoves = book?.fen === fen ? book.moves : [];
+  const boardOrientation = flipped ? (orientation === "white" ? "black" : "white") : orientation;
+  const rows = moveRows(start, line);
+
+  return (
+    <div className="@container w-full">
+      <div className="grid items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
+        {/* Board column: always square, never taller than the screen. */}
+        <div className="flex min-w-0 flex-col gap-3 @4xl:sticky @4xl:top-6">
+          <div className="mx-auto flex w-full max-w-[min(100%,calc(100svh-11rem),680px)] gap-2">
+            {showEngine && (
+              <div className="relative w-2.5 shrink-0 overflow-hidden rounded-full bg-[#2f4442]" title="Engine evaluation">
+                <div className="absolute bottom-0 w-full rounded-full bg-[#eef2f1] transition-all duration-500"
+                  style={{ height: `${(boardOrientation === "white" ? share : 1 - share) * 100}%` }} />
+              </div>
+            )}
+            <div className="aspect-square min-w-0 flex-1 overflow-hidden rounded-md shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
+              <Chessboard options={{
+                id: "skewer-board",
+                position: fen,
+                boardOrientation,
+                arrows,
+                squareStyles,
+                allowDrawingArrows: true,
+                darkSquareStyle: { backgroundColor: "#4b7d6f" },
+                lightSquareStyle: { backgroundColor: "#dfe8df" },
+                canDragPiece: ({ piece }) => canMove(piece.pieceType[0] === "w" ? "white" : "black"),
+                onPieceDrop: ({ sourceSquare, targetSquare }) => !!targetSquare && tryMove(sourceSquare, targetSquare),
+                onSquareClick: ({ square, piece }) => {
+                  if (selected && selected !== square && tryMove(selected, square)) return;
+                  setSelected(piece && canMove(piece.pieceType[0] === "w" ? "white" : "black") ? square : null);
+                },
+              }} />
+            </div>
+          </div>
+
+          <div className="mx-auto flex w-full max-w-[min(100%,calc(100svh-11rem),680px)] items-center gap-1">
+            <NavButton label="First move" disabled={cursor === 0} onClick={() => setCursor(0)}>⏮</NavButton>
+            <NavButton label="Previous move" disabled={cursor === 0} onClick={() => setCursor((c) => Math.max(0, c - 1))}>◀</NavButton>
+            <NavButton label="Next move" disabled={atEnd} onClick={() => setCursor((c) => Math.min(line.length - 1, c + 1))}>▶</NavButton>
+            <NavButton label="Last move" disabled={atEnd} onClick={() => setCursor(line.length - 1)}>⏭</NavButton>
+            <NavButton label="Flip board" onClick={() => setFlipped((f) => !f)}>⇅</NavButton>
+            <span className="ml-auto font-mono text-sm text-[#cfe0dc]">
+              {gameOver ? describeEnd(game) : showEngine && top ? formatEval(top.cp, top.mate) : ""}
+            </span>
+          </div>
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-3 text-sm text-[#cfe0dc]">
+          <Panel>
+            <div className="flex flex-wrap items-center gap-2">
+              {opponent ? (
+                <div className="flex rounded-full bg-[#16211f] p-0.5">
+                  <Segment active={mode === "analyse"} onClick={() => setMode("analyse")}>Analyse</Segment>
+                  <Segment active={mode === "play"} onClick={() => { setMode("play"); setStatus(`You have ${opponent.color === "white" ? "black" : "white"}. ${opponent.username} replies from their own games.`); }}>
+                    Play vs {opponent.username}
+                  </Segment>
+                </div>
+              ) : (
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">Analysis</span>
+              )}
+              <button onClick={() => { setLine([{ fen: start }]); setCursor(0); setStatus(""); }}
+                className="ml-auto rounded-full px-3 py-1 text-xs font-semibold text-[#8fb3aa] hover:bg-[#20302f] hover:text-[#cfe0dc]">
+                Reset
+              </button>
+            </div>
+            <div className="mt-3 flex gap-4 text-xs">
+              <Toggle on={showEngine} onClick={() => setShowEngine((v) => !v)}>Engine</Toggle>
+              <Toggle on={showHuman} onClick={() => setShowHuman((v) => !v)}>Human view</Toggle>
+            </div>
+            {(status || thinking) && (
+              <p className="mt-3 rounded-md bg-[#16211f] px-3 py-2 text-[#e9f3f0]">
+                {thinking ? `${opponent?.username} is thinking…` : status}
+              </p>
+            )}
+          </Panel>
+
+          {opponent && <BotPanel info={botInfo} name={opponent.username} onTrain={() => api.trainBot(opponent.playerId, opponent.timeClass).then(() => api.bot(opponent.playerId, opponent.timeClass)).then(setBotInfo).catch(() => {})} />}
+          {opponent && (
+            <Panel title={`${opponent.username}'s choices here`}>
+              {turn !== opponent.color ? (
+                <p className="text-[#8fb3aa]">Your move. Their replies from real games show up after it.</p>
+              ) : bookMoves.length === 0 ? (
+                <p className="text-[#8fb3aa]">They never reached this position in the scouted games.</p>
+              ) : (
+                <table className="w-full">
+                  <tbody>
+                    {bookMoves.slice(0, 6).map((m) => (
+                      <tr key={m.uci} className="border-b border-[#2a3c3b] last:border-0">
+                        <td className="py-1 font-semibold text-[#eef2f1]">
+                          <button disabled={mode === "play"} onClick={() => push(m.uci, "book")} className="hover:text-[#1dd5a0] disabled:hover:text-inherit">{m.san}</button>
+                        </td>
+                        <td className="py-1 text-right">{m.count} {m.count === 1 ? "game" : "games"}</td>
+                        <td className="py-1 text-right">{Math.round(m.score * 100)}% score</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Panel>
+          )}
+
+          <Panel title="Moves">
+            {rows.length === 0 ? (
+              <p className="text-[#6f918a]">Move a piece to start. ← and → step through the line.</p>
+            ) : (
+              <ol className="grid max-h-56 grid-cols-[2.5rem_1fr_1fr] overflow-y-auto font-mono text-[13px]">
+                {rows.map((r) => (
+                  <li key={r.no} className="contents">
+                    <span className="py-0.5 text-[#6f918a]">{r.no}.</span>
+                    {[r.white, r.black].map((ply, k) => ply ? (
+                      <button key={k} onClick={() => setCursor(ply.index)}
+                        className={`justify-self-start rounded px-1.5 py-0.5 text-left ${cursor === ply.index ? "bg-[#1dd5a0] text-[#07272e]" : "hover:bg-[#20302f]"} ${ply.node.by === "book" ? "underline decoration-[#1dd5a0]/60 underline-offset-2" : ""}`}>
+                        {ply.node.san}
+                      </button>
+                    ) : <span key={k} className="px-1.5 py-0.5 text-[#6f918a]">{k === 0 ? "…" : ""}</span>)}
+                  </li>
+                ))}
+              </ol>
+            )}
+            {opponent && <p className="mt-2 text-xs text-[#6f918a]">Underlined moves came from {opponent.username}&apos;s real games.</p>}
+          </Panel>
+
+          {showEngine && (
+            <Panel title="Engine" aside={top ? `depth ${top.depth}` : undefined}>
+              {lines.length === 0 && !gameOver && <p className="text-[#8fb3aa]">Analysing…</p>}
+              <ul className="space-y-1">
+                {lines.map((l, i) => (
+                  <li key={`${i}-${l.move}`} className="flex gap-3">
+                    <span className="w-12 shrink-0 font-mono font-semibold text-[#eef2f1]">{formatEval(l.cp, l.mate)}</span>
+                    <button className="truncate text-left font-mono text-[13px] hover:text-[#1dd5a0]" onClick={() => mode === "analyse" && push(l.move, "you")}
+                      title={mode === "analyse" ? "Play this move" : undefined}>
+                      {(l.pvSan ?? [l.san]).slice(0, 8).join(" ")}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+
+          {showHuman && (
+            <Panel title={`Human view: ${modelLabel}`} aside={!opponent ? (
+              <span className="flex gap-1 normal-case">
+                {BANDS.map((b) => (
+                  <button key={b} onClick={() => setBand(b)} className={`rounded px-1.5 ${band === b ? "bg-[#1dd5a0] text-[#07272e]" : "bg-[#16211f]"}`}>{b}</button>
+                ))}
+              </span>
+            ) : undefined}>
+              {humanPred ? (
+                <>
+                  <WDLBar wdl={humanPred.wdl} turn={turn} />
+                  <ul className="mt-2 space-y-0.5">
+                    {humanPred.moves.slice(0, 4).map((m) => (
+                      <li key={uciOf(m.move)} className="flex items-center gap-2">
+                        <button className="w-14 text-left font-mono font-semibold text-[#eef2f1] hover:text-[#1dd5a0]" onClick={() => mode === "analyse" && push(uciOf(m.move), "you")}>{m.move.san}</button>
+                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#16211f]"><span className="block h-full bg-[#8fb3aa]" style={{ width: `${m.p * 100}%` }} /></span>
+                        <span className="w-10 text-right text-xs">{Math.round(m.p * 100)}%</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-xs text-[#6f918a]">Moves this kind of player tends to choose, and how games from here usually end. Not the engine&apos;s opinion.</p>
+                </>
+              ) : !gameOver && <p className="text-[#8fb3aa]">Loading model…</p>}
+            </Panel>
+          )}
+
+          {assistant && <AssistantPanel fen={fen} scoutId={assistant.scoutId} rating={assistant.rating} opponent={opponent} />}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+type Ply = { index: number; node: Node };
+
+/** Groups the line into numbered rows ("12. Nf3 Nc6"), starting from the start position's move number. */
+function moveRows(start: string, line: Node[]): { no: number; white?: Ply; black?: Ply }[] {
+  const parts = start.split(" ");
+  let no = Number(parts[5]) || 1;
+  let white = parts[1] !== "b";
+  const rows: { no: number; white?: Ply; black?: Ply }[] = [];
+  for (let i = 1; i < line.length; i++) {
+    if (white || rows.length === 0) rows.push({ no });
+    const row = rows[rows.length - 1];
+    if (white) row.white = { index: i, node: line[i] };
+    else { row.black = { index: i, node: line[i] }; no++; }
+    white = !white;
+  }
+  return rows;
+}
+
+function Panel({ title, aside, children }: { title?: string; aside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="rounded-lg border border-[#20302f] bg-[#1a2726] p-3">
+      {title && (
+        <h3 className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">
+          <span className="truncate">{title}</span>
+          {aside && <span className="shrink-0 font-normal normal-case text-[#6f918a]">{aside}</span>}
+        </h3>
+      )}
+      {children}
+    </section>
+  );
+}
+
+function Segment({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button onClick={onClick}
+      className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${active ? "bg-[#1dd5a0] text-[#07272e]" : "text-[#cfe0dc] hover:text-white"}`}>
+      {children}
+    </button>
+  );
+}
+
+function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button role="switch" aria-checked={on} onClick={onClick} className="flex items-center gap-2 text-[#cfe0dc]">
+      <span className={`relative h-4 w-7 rounded-full transition-colors ${on ? "bg-[#1dd5a0]" : "bg-[#2a3c3b]"}`}>
+        <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? "left-3.5" : "left-0.5"}`} />
+      </span>
+      {children}
+    </button>
+  );
+}
+
+function NavButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button aria-label={label} title={label} disabled={disabled} onClick={onClick}
+      className="grid h-8 w-10 place-items-center rounded-md bg-[#1a2726] text-[#cfe0dc] hover:bg-[#2a3c3b] disabled:opacity-35 disabled:hover:bg-[#1a2726]">
+      {children}
+    </button>
+  );
+}
+
+
+function WDLBar({ wdl, turn }: { wdl: [number, number, number]; turn: "white" | "black" }) {
+  const [loss, draw, win] = wdl;
+  const who = turn === "white" ? "White" : "Black";
+  return (
+    <div>
+      <div className="flex h-2 overflow-hidden rounded-full">
+        <span className="bg-[#1dd5a0]" style={{ width: `${win * 100}%` }} />
+        <span className="bg-[#8fb3aa]" style={{ width: `${draw * 100}%` }} />
+        <span className="bg-[#eb6150]" style={{ width: `${loss * 100}%` }} />
+      </div>
+      <p className="mt-1 text-xs">{who} to move wins {Math.round(win * 100)}%, draws {Math.round(draw * 100)}%, loses {Math.round(loss * 100)}%</p>
+    </div>
+  );
+}
+
+function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string; onTrain: () => void }) {
+  if (!info) return null;
+  const busy = info.job && (info.job.status === "queued" || info.job.status === "running");
+  const m = info.bot?.metrics;
+  return (
+    <section className="rounded-lg border border-[#20302f] bg-[#1a2726] p-3">
+      <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">{name}&apos;s bot</h3>
+      {info.bot && m ? (
+        info.bot.personal ? (
+          <p>Trained on {m.games} of their games. It predicts {pct(m.tuned.top1)} of their moves in games it never saw (the {info.bot.baseModel.replace("base-", "")}-level model: {pct(m.base.top1)}).
+            {info.errorRates && <> It makes a mistake about as often as they do: {phaseRates(info.errorRates)}.</>}</p>
+        ) : (
+          <p>Fine-tuning on {m.games} games did not beat the {info.bot.baseModel.replace("base-", "")}-level model ({pct(m.tuned.top1)} vs {pct(m.base.top1)}), so that model plays for them. More games usually help.</p>
+        )
+      ) : (
+        <p>No personal bot yet. For now, out of their games, a stand-in model of {info.baseModel.replace("base-", "")}-level players answers.</p>
+      )}
+      {busy ? (
+        <div className="mt-2 rounded-md bg-[#16211f] px-3 py-2">
+          <p className="font-semibold text-[#1dd5a0]">
+            {info.job!.kind === "bot.fetch" ? `Downloading ${name}'s ${info.bot ? "new " : ""}games to learn from…` : `Learning to play like ${name}…`}
+            {info.etaSeconds !== undefined && <span className="font-normal text-[#cfe0dc]"> {formatEta(info.etaSeconds)}</span>}
+          </p>
+          <p className="mt-1 text-xs text-[#8fb3aa]">
+            {info.job!.status === "queued" ? "Waiting for the trainer. " : ""}It runs in the background; you can keep playing. {info.bot ? "Until it is ready, the current bot keeps playing." : <>Until it is ready, {name}&apos;s real opening moves are played, then the stand-in model.</>}
+          </p>
+        </div>
+      ) : (
+        <>
+          {info.job?.status === "dead" && info.job.error && <p className="mt-2 text-xs text-[#ffb4b4]">Could not train a bot: {info.job.error.replace(/^\w+: /, "")}</p>}
+          <button onClick={onTrain} className="mt-2 rounded-full bg-[#20302f] px-3 py-1 text-xs font-semibold hover:bg-[#2a3c3b]">
+            {info.bot ? "Retrain on new games" : "Train a bot on their games"}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+function formatEta(seconds: number): string {
+  if (seconds < 60) return "less than a minute left";
+  const m = Math.round(seconds / 60);
+  return `about ${m} minute${m === 1 ? "" : "s"} left`;
+}
+
+const phaseRates = (r: Partial<Record<Phase, number>>) =>
+  (["opening", "middlegame", "endgame"] as const).filter((p) => r[p] !== undefined).map((p) => `${pct(r[p]!)} of ${p} moves`).join(", ");
+
+function describeEnd(g: Chess): string {
+  if (g.isCheckmate()) return `Checkmate. ${g.turn() === "w" ? "Black" : "White"} wins.`;
+  if (g.isStalemate()) return "Stalemate.";
+  if (g.isThreefoldRepetition()) return "Draw by repetition.";
+  if (g.isInsufficientMaterial()) return "Draw: insufficient material.";
+  return "Draw.";
+}
+
+type Guarded = { uci: string; by: Node["by"]; describe: (name: string, model: string) => string };
+
+/**
+ * The bot's move with the player's own error rate: their likely moves are
+ * checked by Stockfish, and a mistake is played only about as often as the
+ * player makes one in this phase (see lib/bot/guard.ts). Null if the engine
+ * is unavailable, so the caller falls back to plain sampling.
+ */
+async function guardedMove(fen: string, game: Chess, pred: Prediction, rates: Partial<Record<Phase, number>>, temperature: number): Promise<Guarded | null> {
+  const moverWhite = game.turn() === "w";
+  const share = (cp: number, mate?: number | null) => { const s = whiteShare(cp, mate); return moverWhite ? s : 1 - s; };
+  const analysis = await api.analyse(fen, 5, 400);
+  const top = analysis.lines[0];
+  if (!top) return null;
+  const best = share(top.cp, top.mate);
+  const known = new Map(analysis.lines.map((l) => [l.move, share(l.cp, l.mate)]));
+  const likely = pred.moves.filter((m) => m.p >= 0.02).slice(0, 6);
+  // Moves outside the engine's top lines are checked one at a time, at most
+  // three, so one bot move costs at most four engine requests. A candidate
+  // whose check fails is left out.
+  const cands: Candidate[] = [];
+  let extra = 0;
+  for (const m of likely) {
+    const uci = uciOf(m.move);
+    let s = known.get(uci);
+    if (s === undefined) {
+      const after = new Chess(fen);
+      playUci(after, uci);
+      if (after.isCheckmate()) s = 1;
+      else if (after.isDraw()) s = 0.5;
+      else if (extra < 3) {
+        extra++;
+        try {
+          const r = await api.analyse(after.fen(), 1, 250);
+          if (r.lines[0]) s = share(r.lines[0].cp, r.lines[0].mate);
+        } catch {
+          // left out
+        }
+      }
+    }
+    if (s !== undefined) cands.push({ uci, san: m.move.san, p: m.p, loss: Math.max(0, best - s) });
+  }
+  if (cands.length === 0) return null;
+  const phase = phaseOf(game);
+  const rate = rates[phase] ?? 0.1;
+  const pick = pickHumanMove(cands, rate, temperature);
+  if (!pick.move) {
+    return { uci: top.move, by: "engine", describe: (name) => `None of ${name}'s likely moves hold here, so the engine answered ${top.san}.` };
+  }
+  const mv = pick.move;
+  if (pick.kind === "mistake") {
+    return { uci: mv.uci, by: "bot", describe: (name, model) =>
+      `${model} played ${mv.san}, a mistake. ${name} makes one in about ${Math.round(rate * 100)}% of ${phase} moves.` };
+  }
+  return { uci: mv.uci, by: "bot", describe: (_name, model) => `${model} played ${mv.san} (${Math.round(mv.p * 100)}% likely for them).` };
+}

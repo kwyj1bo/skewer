@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: skewer
+          POSTGRES_PASSWORD: skewer
+          POSTGRES_DB: skewer
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U skewer" --health-interval 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      TEST_DATABASE_URL: postgres://skewer:skewer@localhost:5432/skewer?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Install Stockfish
+        timeout-minutes: 5
+        run: |
+          # The official release binary; apt mirrors were sometimes very slow.
+          curl -fsSL --retry 3 -o /tmp/sf.tar \
+            https://github.com/official-stockfish/Stockfish/releases/download/sf_17.1/stockfish-ubuntu-x86-64-avx2.tar
+          tar -xf /tmp/sf.tar -C /tmp
+          sudo install -m 755 /tmp/stockfish/stockfish-ubuntu-x86-64-avx2 /usr/local/bin/stockfish
+          stockfish quit
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - name: Generated openings file is up to date
+        run: go generate ./internal/chessx && git diff --exit-code internal/chessx/openings/openings_hashed.tsv
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx eslint app components lib
+      - run: npm test
+      - run: npx next build
+
+  ml:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: skewer
+          POSTGRES_PASSWORD: skewer
+          POSTGRES_DB: skewer
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U skewer" --health-interval 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://skewer:skewer@localhost:5432/skewer
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: ml/uv.lock
+      - run: uv sync --frozen
+      - run: uv run --group dev ruff check skewer_ml tests
+      - run: uv run --group dev pytest -q
+
+  assistant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: skewer
+          POSTGRES_PASSWORD: skewer
+          POSTGRES_DB: skewer
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U skewer" --health-interval 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://skewer:skewer@localhost:5432/skewer
+    defaults:
+      run:
+        working-directory: assistant
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: assistant/uv.lock
+      - run: uv sync --frozen
+      - run: uv run --group dev ruff check skewer_assistant tests
+      - run: uv run --group dev pytest -q
+      # Golden set on the deterministic fake model: guards routing and tool plumbing.
+      - run: uv run python -m skewer_assistant.evaluate --min-route 1.0 --min-tools 1.0
+        env:
+          SKEWER_LLM: fake

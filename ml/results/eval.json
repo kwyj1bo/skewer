@@ -1,0 +1,92 @@
+{
+  "bands": [
+    "1100",
+    "1500",
+    "1900"
+  ],
+  "sample": 20000,
+  "sf_depth": 10,
+  "per_band": {
+    "1100": {
+      "positions": 20000,
+      "random_legal_top1": 0.06527905830917786,
+      "models": {
+        "1100": {
+          "top1": 0.41705,
+          "top3": 0.69145,
+          "value_logloss": 0.7713803052902222,
+          "value_ece": 0.01685003956966101
+        },
+        "1500": {
+          "top1": 0.41095,
+          "top3": 0.67725,
+          "value_logloss": 0.774666428565979,
+          "value_ece": 0.020051040508039276
+        },
+        "1900": {
+          "top1": 0.3884,
+          "top3": 0.66255,
+          "value_logloss": 0.7787322998046875,
+          "value_ece": 0.01961927118971945
+        }
+      },
+      "value_baseline_logloss": 0.863458873844838,
+      "stockfish_top1": 0.3405,
+      "stockfish_positions": 2000
+    },
+    "1500": {
+      "positions": 20000,
+      "random_legal_top1": 0.0590032859977221,
+      "models": {
+        "1100": {
+          "top1": 0.40865,
+          "top3": 0.67315,
+          "value_logloss": 0.8028087019920349,
+          "value_ece": 0.010855968388915064
+        },
+        "1500": {
+          "top1": 0.4135,
+          "top3": 0.6824,
+          "value_logloss": 0.8015101552009583,
+          "value_ece": 0.012423218337073907
+        },
+        "1900": {
+          "top1": 0.4047,
+          "top3": 0.67445,
+          "value_logloss": 0.8018289804458618,
+          "value_ece": 0.011056571977213032
+        }
+      },
+      "value_baseline_logloss": 0.8882569815896606,
+      "stockfish_top1": 0.3625,
+      "stockfish_positions": 2000
+    },
+    "1900": {
+      "positions": 20000,
+      "random_legal_top1": 0.05352524061630535,
+      "models": {
+        "1100": {
+          "top1": 0.38315,
+          "top3": 0.65305,
+          "value_logloss": 0.8658117055892944,
+          "value_ece": 0.011891780974343404
+        },
+        "1500": {
+          "top1": 0.40225,
+          "top3": 0.67455,
+          "value_logloss": 0.8549079895019531,
+          "value_ece": 0.007140683688223356
+        },
+        "1900": {
+          "top1": 0.41305,
+          "top3": 0.68825,
+          "value_logloss": 0.8513448238372803,
+          "value_ece": 0.00852362396791577
+        }
+      },
+      "value_baseline_logloss": 0.9290481567557134,
+      "stockfish_top1": 0.384,
+      "stockfish_positions": 2000
+    }
+  }
+}
