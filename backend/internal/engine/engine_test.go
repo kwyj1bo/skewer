@@ -21,6 +21,30 @@ func TestParseInfoFlipsBlackScores(t *testing.T) {
 	}
 }
 
+func TestCollectDropsStaleDuplicateLines(t *testing.T) {
+	// Search stopped during depth 15: slots 1 and 2 are new, slot 3 is from
+	// depth 14 and repeats the new best move.
+	best := map[int]Line{
+		1: {Move: "e7e5", Depth: 15},
+		2: {Move: "c7c5", Depth: 15},
+		3: {Move: "e7e5", Depth: 14},
+		4: {Move: "e7e6", Depth: 14},
+	}
+	got := collect(best, 4)
+	want := []string{"e7e5", "c7c5", "e7e6"}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i, w := range want {
+		if got[i].Move != w {
+			t.Fatalf("line %d: got %s, want %s", i, got[i].Move, w)
+		}
+	}
+	if len(collect(map[int]Line{}, 3)) != 0 {
+		t.Fatal("no lines expected")
+	}
+}
+
 func newTestPool(t *testing.T, size int) *Pool {
 	t.Helper()
 	path, err := FindStockfish("")

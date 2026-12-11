@@ -142,12 +142,7 @@ func (p *process) analyse(ctx context.Context, fen string, lim Limits) ([]Line, 
 		select {
 		case l := <-p.lines:
 			if strings.HasPrefix(l, "bestmove") {
-				out := make([]Line, 0, mpv)
-				for i := 1; i <= mpv; i++ {
-					if ln, ok := best[i]; ok {
-						out = append(out, ln)
-					}
-				}
+				out := collect(best, mpv)
 				if len(out) == 0 {
 					// No info lines (e.g. mate or stalemate on the board).
 					f := strings.Fields(l)
@@ -178,6 +173,31 @@ func (p *process) analyse(ctx context.Context, fen string, lim Limits) ([]Line, 
 			return nil, ErrEngineDead // did not answer stop in time
 		}
 	}
+}
+
+// collect turns the latest line per MultiPV slot into the result. A search
+// that stops partway through a depth leaves slots from two depths: slot 1 may
+// already hold the new best move while slot 2 still holds the same move from
+// the previous depth. Lines at the depth of slot 1 come first; an older line
+// fills a missing slot only if its first move is not listed yet.
+func collect(best map[int]Line, mpv int) []Line {
+	out := make([]Line, 0, mpv)
+	seen := map[string]bool{}
+	top, ok := best[1]
+	if !ok {
+		return out
+	}
+	for pass := 0; pass < 2; pass++ {
+		for i := 1; i <= mpv; i++ {
+			ln, ok := best[i]
+			if !ok || seen[ln.Move] || (pass == 0) != (ln.Depth >= top.Depth) {
+				continue
+			}
+			seen[ln.Move] = true
+			out = append(out, ln)
+		}
+	}
+	return out
 }
 
 // parseInfo reads a UCI "info ... score ... pv ..." line. Stockfish scores

@@ -268,8 +268,8 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">Engine</h3>
             {lines.length === 0 && !gameOver && <p className="text-[#8fb3aa]">Analysing…</p>}
             <ul className="space-y-1">
-              {lines.map((l) => (
-                <li key={l.move} className="flex gap-2">
+              {lines.map((l, i) => (
+                <li key={`${i}-${l.move}`} className="flex gap-2">
                   <span className="w-14 shrink-0 font-semibold text-[#eef2f1]">{formatEval(l.cp, l.mate)}</span>
                   <button className="truncate text-left hover:text-[#1dd5a0]" onClick={() => mode === "analyse" && push(l.move, "you")}
                     title={mode === "analyse" ? "Play this move" : undefined}>
