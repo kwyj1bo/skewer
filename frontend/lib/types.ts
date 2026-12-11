@@ -72,7 +72,11 @@ export type BotInfo = {
   baseModel: string;
   modelUrl?: string;
   bot?: { id: number; baseModel: string; personal: boolean; games: number; positions: number; temperature: number; metrics: BotMetrics; createdAt: string };
-  job?: { status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };
+  job?: { kind?: "bot.fetch" | "ml.bot"; status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };
+  /** Share of the player's moves that were mistakes or blunders, per game phase (from their latest scout). */
+  errorRates?: Partial<Record<"opening" | "middlegame" | "endgame", number>>;
+  /** Estimated seconds until the bot is ready, while a bot job is queued or running. */
+  etaSeconds?: number;
 };
 
 // lift = share among this player's mistakes / share among other scouted players' mistakes (absent until there is enough data).

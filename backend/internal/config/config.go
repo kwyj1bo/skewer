@@ -39,6 +39,7 @@ type Config struct {
 	WatchlistHourUTC  int // the daily watchlist re-scout starts after this hour
 
 	MaxGamesPerScout int
+	BotTrainGames    int
 	MaxQueuedJobs    int // load shedding threshold
 
 	RateAnonPerMin float64
@@ -100,6 +101,7 @@ func Load() (Config, error) {
 		{"INTERACTIVE_MS", 600, &c.InteractiveMS},
 		{"WORKER_CONCURRENCY", 2, &c.WorkerConcurrency},
 		{"MAX_GAMES_PER_SCOUT", 300, &c.MaxGamesPerScout},
+		{"BOT_TRAIN_GAMES", 2000, &c.BotTrainGames},
 		{"MAX_QUEUED_JOBS", 200, &c.MaxQueuedJobs},
 		{"WATCHLIST_HOUR_UTC", 2, &c.WatchlistHourUTC},
 	}

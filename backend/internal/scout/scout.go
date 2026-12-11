@@ -51,12 +51,15 @@ type Service struct {
 	Depth    int
 	Log      *slog.Logger
 	Now      func() time.Time
+	// BotGames is how many games bot.fetch downloads before training a bot.
+	BotGames int
 }
 
 func (s *Service) Handlers() map[string]queue.Handler {
 	return map[string]queue.Handler{
-		KindFetch:   s.handleFetch,
-		KindAnalyse: s.handleAnalyse,
+		KindFetch:    s.handleFetch,
+		KindAnalyse:  s.handleAnalyse,
+		KindBotFetch: s.handleBotFetch,
 	}
 }
 
@@ -318,6 +321,19 @@ func (s *Service) handleAnalyse(ctx context.Context, job queue.Job) error {
 		// the report is complete without it.
 		if _, err := queue.Enqueue(ctx, tx, KindPatterns, Payload{ScoutID: sc.ID}, queue.Options{Priority: 120, DedupeKey: KindPatterns + ":" + sc.ID, MaxAttempts: 3}); err != nil {
 			return err
+		}
+		// Every scouted player gets a personal bot by default: download more
+		// of their games and train in the background, unless one was trained
+		// in the last week. The practice board shows the time left.
+		var fresh bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bot_models WHERE player_id = $1 AND created_at > now() - interval '7 days')`, player.ID).Scan(&fresh); err != nil {
+			return err
+		}
+		if !fresh {
+			if _, err := queue.Enqueue(ctx, tx, KindBotFetch, BotPayload{PlayerID: player.ID, TimeClass: sc.TimeClass},
+				queue.Options{Priority: 130, DedupeKey: fmt.Sprintf("%s:%d", KindBotFetch, player.ID), MaxAttempts: 3}); err != nil {
+				return err
+			}
 		}
 		// Followers hear about the change in the same transaction that
 		// finishes the scout: no event is lost between the two writes.

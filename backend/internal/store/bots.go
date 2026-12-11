@@ -23,8 +23,10 @@ type Bot struct {
 	CreatedAt   time.Time       `json:"createdAt"`
 }
 
-// BotJob is the state of the newest ml.bot job for a player.
+// BotJob is the state of the newest bot job for a player: bot.fetch while
+// their games download, then ml.bot while the model trains.
 type BotJob struct {
+	Kind      string    `json:"kind"`
 	Status    string    `json:"status"`
 	Error     *string   `json:"error,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -54,11 +56,54 @@ func (s *Store) BotModel(ctx context.Context, id int64) ([]byte, string, error) 
 
 func (s *Store) LatestBotJob(ctx context.Context, playerID int64) (BotJob, error) {
 	var j BotJob
-	err := s.Pool.QueryRow(ctx, `SELECT status, last_error, updated_at FROM jobs
-		WHERE kind = 'ml.bot' AND (payload->>'playerId')::bigint = $1 ORDER BY id DESC LIMIT 1`, playerID).
-		Scan(&j.Status, &j.Error, &j.UpdatedAt)
+	err := s.Pool.QueryRow(ctx, `SELECT kind, status, last_error, updated_at FROM jobs
+		WHERE kind IN ('bot.fetch', 'ml.bot') AND (payload->>'playerId')::bigint = $1 ORDER BY id DESC LIMIT 1`, playerID).
+		Scan(&j.Kind, &j.Status, &j.Error, &j.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return j, ErrNotFound
 	}
 	return j, err
+}
+
+// PhaseErrorRates returns, per game phase, the share of the player's moves
+// that were mistakes or blunders, from their newest finished scout of that
+// time class (any time class if none matches). The opponent bot uses it to
+// make mistakes about as often as the player does.
+func (s *Store) PhaseErrorRates(ctx context.Context, playerID int64, timeClass string) (map[string]float64, error) {
+	var raw []byte
+	err := s.Pool.QueryRow(ctx, `SELECT report->'phases' FROM scouts
+		WHERE player_id = $1 AND status = 'done' AND report ? 'phases'
+		ORDER BY (time_class = $2) DESC, finished_at DESC LIMIT 1`, playerID, timeClass).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var phases []struct {
+		Phase        string  `json:"phase"`
+		Moves        int     `json:"moves"`
+		ErrorsPer100 float64 `json:"errorsPer100"`
+	}
+	if err := json.Unmarshal(raw, &phases); err != nil {
+		return nil, err
+	}
+	out := map[string]float64{}
+	for _, ph := range phases {
+		if ph.Moves >= 30 {
+			out[ph.Phase] = ph.ErrorsPer100 / 100
+		}
+	}
+	return out, nil
+}
+
+// TrainingMoves counts the moves a bot would train on: the player's moves in
+// games of the time class (all classes if empty), skipping moves made with
+// under 20 s left, as the trainer does.
+func (s *Store) TrainingMoves(ctx context.Context, playerID int64, timeClass string) (int, error) {
+	var n int
+	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM game_moves gm JOIN games g ON g.id = gm.game_id
+		WHERE gm.mover_id = $1 AND ($2 = '' OR g.time_class = $2) AND (gm.clock_cs IS NULL OR gm.clock_cs >= 2000)`,
+		playerID, timeClass).Scan(&n)
+	return n, err
 }
