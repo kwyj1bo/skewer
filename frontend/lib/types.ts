@@ -84,3 +84,9 @@ export type SimilarMistake = {
   gameId: number; ply: number; fen: string; played: string; playedUci: string; best?: string; bestUci?: string;
   judgement: string; gameUrl: string; similarity: number; missed: Record<string, number> | null;
 };
+
+export type WatchChange = { kind: string; text: string };
+export type WatchItem = {
+  playerId: number; platform: Platform; username: string; timeClass: string; since: string;
+  latestScoutId: string | null; unread: number; lastChanges: WatchChange[] | null; lastChangedAt: string | null;
+};

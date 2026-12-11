@@ -7,6 +7,7 @@ import PrepPanel from "@/components/prep/prep-panel";
 import PlayBoard from "@/components/board/play-board";
 import { formatEval } from "@/lib/chess";
 import type { Mistake, OpeningLine, Patterns, Priority, Report, SimilarMistake, WDL } from "@/lib/types";
+import FollowButton from "@/components/watch/follow-button";
 
 const RED = "rgba(235, 97, 80, 0.85)";
 const GREEN = "rgba(29, 213, 160, 0.85)";
@@ -38,7 +39,8 @@ export default function ReportView({ report: r, scoutId }: { report: Report; sco
             {name}{rating ? <span className="ml-3 text-2xl text-[#8fb3aa]">{rating}</span> : null}
           </h1>
         </div>
-        <div className="flex gap-2 text-sm">
+        <div className="flex flex-wrap items-start gap-2 text-sm">
+          {r.player.platform !== "upload" && <FollowButton playerId={r.player.id} timeClass={r.timeClass} />}
           <Link href={boardHref("white")} className="rounded-full bg-[#1dd5a0] px-4 py-2 font-semibold text-[#07272e] hover:bg-[#17c592]">Practise: they have White</Link>
           <Link href={boardHref("black")} className="rounded-full bg-[#20302f] px-4 py-2 font-semibold hover:bg-[#2a3c3b]">They have Black</Link>
         </div>

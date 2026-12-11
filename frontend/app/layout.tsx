@@ -25,6 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <nav className="flex items-center gap-5 text-sm text-[#cfe0dc]">
             <Link href="/scout" className="hover:text-[#1dd5a0]">Scout</Link>
             <Link href="/board" className="hover:text-[#1dd5a0]">Board</Link>
+            <Link href="/watchlist" className="hover:text-[#1dd5a0]">Watchlist</Link>
             <UserMenu />
           </nav>
         </header>
