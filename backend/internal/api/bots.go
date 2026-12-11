@@ -143,7 +143,7 @@ func (s *Server) handleBotModel(w http.ResponseWriter, r *http.Request) {
 const (
 	fetchPerGameChessCom = 21 * time.Millisecond
 	fetchPerGameLichess  = 47 * time.Millisecond
-	trainPerMove         = 2460 * time.Microsecond
+	trainPerMove         = 3600 * time.Microsecond
 	trainFixed           = 10 * time.Second
 	movesPerGame         = 27
 	minRemainingStep     = 5 * time.Second
