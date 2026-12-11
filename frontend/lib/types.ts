@@ -78,7 +78,7 @@ export type BotInfo = {
 // lift = share among this player's mistakes / share among other scouted players' mistakes (absent until there is enough data).
 export type ThemeCount = { theme: string; label: string; count: number; share: number; lift?: number; examples: { gameId: number; ply: number }[] };
 export type Patterns = {
-  mistakes: number; missed: ThemeCount[]; allowed: ThemeCount[]; headline: string[]; threshold: number; model: string;
+  mistakes: number; missed: ThemeCount[]; allowed: ThemeCount[]; headline: string[]; calibrated?: boolean; silhouette?: number | null; model: string;
   clusters: { size: number; themes: string[]; phase: string; examples: { gameId: number; ply: number }[] }[];
 };
 export type SimilarMistake = {

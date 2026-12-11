@@ -87,7 +87,7 @@ def test_summarise_counts_themes():
     s = summarise(mistakes, missed, allowed, np.array([0, 0, 0, -1]))
     assert s["missed"][0]["theme"] == "fork" and s["missed"][0]["count"] == 3
     assert s["headline"] == ["Most often misses forks (3 of 4 mistakes)."]
-    assert s["clusters"][0]["size"] == 3 and s["clusters"][0]["themes"] == ["fork"]
+    assert s["clusters"][0]["size"] == 3 and s["clusters"][0]["themes"] == ["forks"]
 
 
 def test_summarise_names_the_theme_that_stands_out():
@@ -120,3 +120,24 @@ def test_reference_rates_need_enough_other_players(dsn):
         finally:
             patterns.REF_MIN_MISTAKES, patterns.REF_MIN_PLAYERS = old
         assert rates and all(0 < r <= 1 for r in rates.values())
+
+
+def test_f1_thresholds_and_cluster():
+    import numpy as np
+
+    from skewer_ml.patterns import cluster
+    from skewer_ml.puzzles import f1_thresholds
+
+    rng = np.random.default_rng(0)
+    y = (rng.random((400, 2)) < 0.1).astype(np.float32)
+    # Inflated probabilities (as pos_weight produces): positives ~0.85, negatives ~0.6.
+    probs = np.where(y > 0, 0.85, 0.6) + rng.normal(0, 0.03, y.shape)
+    t, f = f1_thresholds(probs, y)
+    assert (t > 0.6).all() and (t < 0.85).all() and (f > 0.9).all()
+
+    centres = np.eye(64)[:4]
+    emb = np.concatenate([c + rng.normal(0, 0.05, (30, 64)) for c in centres])
+    emb /= np.linalg.norm(emb, axis=1, keepdims=True)
+    labels, sil = cluster(emb)
+    assert len(set(labels.tolist())) == 4 and sil > 0.5
+    assert cluster(emb[:10])[1] is None

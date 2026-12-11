@@ -110,7 +110,11 @@ A multi-label classifier for 26 Lichess puzzle themes on top of the 1500-band tr
 | Best themes (AP) | mate 0.92, back-rank mate 0.87, mate in 1 0.81, kingside attack 0.81 |
 | Weakest themes (AP) | interference 0.04, clearance 0.13, removing the defender 0.16 |
 
-Known limit: the model learned on puzzles, and real mistake positions are not puzzles. On real games it flags some themes far more often (trapped pieces in 30–40% of every player's mistakes, against 1.4% of puzzles). So the report compares a player's theme rates with other scouted players' rates from the same model, never with puzzle rates.
+**Per-theme thresholds.** Training used `pos_weight` (rare themes weighted up to 20x), which raises every probability. A fixed 0.5 threshold then marked 16.9% of (puzzle, theme) pairs, but only 7.3% are true labels. `uv run python -m skewer_ml.puzzles calibrate` picks, for each theme, the threshold with the best F1 on the held-out puzzles and stores it in the checkpoint. The calibrated thresholds (0.48–0.92) mark 8.3% of pairs, with macro F1 0.49 (`ml/results/themes-calibration.json`). On a 539-mistake scout (hikaru, Chess.com blitz), "missed a fork" fell from 50% of mistakes at 0.5 to 29% with calibration.
+
+**Groups of similar mistakes.** HDBSCAN came first. On the real mistakes it put about 70% of the points into one group and called the rest noise, so it named nothing useful. The report now uses KMeans on the unit embeddings, with k from 3 to 8 picked by cosine silhouette (seeded). The silhouette is low (0.24 on the scout above), so the report shows it and calls the groups tendencies. The three groups found: middlegame forks and discovered attacks; endgame mating patterns; middlegame exposed-king positions.
+
+Known limit: the model learned on puzzles, and real mistake positions are not puzzles. On real games it flags some themes more often than puzzles contain them (trapped pieces in 12% of the scout's mistakes after calibration, against 1.4% of puzzles). So the report compares a player's theme rates with other scouted players' rates from the same model, never with puzzle rates.
 
 ## 6. Opening retrieval (RAG)
 

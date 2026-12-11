@@ -377,7 +377,11 @@ function PatternsView({ p, onPick, inReport }: { p: Patterns | null; onPick: (g:
       </div>
       {p.clusters.length > 0 && (
         <div>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">Groups of similar mistakes</h3>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">Groups of similar mistakes</h3>
+          <p className="mb-2 text-xs text-[#6f918a]">
+            Mistakes grouped by how the positions look to the network. The groups overlap
+            {p.silhouette != null && <> (silhouette {p.silhouette.toFixed(2)}; 1 would be fully separate)</>}, so read them as tendencies.
+          </p>
           <div className="flex flex-wrap gap-2 text-sm">
             {p.clusters.map((c, i) => (
               <button key={i} onClick={() => c.examples[0] && onPick(c.examples[0].gameId, c.examples[0].ply)}
