@@ -96,3 +96,14 @@ func (s *Store) PhaseErrorRates(ctx context.Context, playerID int64, timeClass s
 	}
 	return out, nil
 }
+
+// TrainingMoves counts the moves a bot would train on: the player's moves in
+// games of the time class (all classes if empty), skipping moves made with
+// under 20 s left, as the trainer does.
+func (s *Store) TrainingMoves(ctx context.Context, playerID int64, timeClass string) (int, error) {
+	var n int
+	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM game_moves gm JOIN games g ON g.id = gm.game_id
+		WHERE gm.mover_id = $1 AND ($2 = '' OR g.time_class = $2) AND (gm.clock_cs IS NULL OR gm.clock_cs >= 2000)`,
+		playerID, timeClass).Scan(&n)
+	return n, err
+}

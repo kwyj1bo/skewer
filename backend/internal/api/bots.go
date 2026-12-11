@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kwyj1bo/skewer/backend/internal/metrics"
 	"github.com/kwyj1bo/skewer/backend/internal/queue"
@@ -71,6 +72,11 @@ func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
 	}
 	if j, err := s.store.LatestBotJob(r.Context(), p.ID); err == nil {
 		out["job"] = j
+		if j.Status == "queued" || j.Status == "running" {
+			tc := r.URL.Query().Get("timeClass")
+			moves, _ := s.store.TrainingMoves(r.Context(), p.ID, tc)
+			out["etaSeconds"] = int(botETA(j, p.Platform, moves, s.cfg.BotTrainGames, time.Now()).Seconds())
+		}
 	}
 	if rates, err := s.store.PhaseErrorRates(r.Context(), p.ID, r.URL.Query().Get("timeClass")); err == nil && len(rates) > 0 {
 		out["errorRates"] = rates
@@ -126,4 +132,52 @@ func (s *Server) handleBotModel(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	_, _ = w.Write(blob)
+}
+
+// Timings measured on the development machine (Apple M-series laptop, CPU
+// training): 2,000 Chess.com games downloaded in 41 s, 1,975 Lichess games
+// in 93 s (its export streams more slowly); training, calibration and export
+// took 131 s for 53,192 moves and 259 s for 68,357 (the slower rate is used,
+// so the estimate errs long). A typical player has about 27 usable
+// moves per game.
+const (
+	fetchPerGameChessCom = 21 * time.Millisecond
+	fetchPerGameLichess  = 47 * time.Millisecond
+	trainPerMove         = 2460 * time.Microsecond
+	trainFixed           = 10 * time.Second
+	movesPerGame         = 27
+	minRemainingStep     = 5 * time.Second
+)
+
+// botETA estimates how long until a bot job chain finishes. While games
+// download it assumes a full download; once training starts it uses the
+// player's actual number of moves. A running job's updated_at is when it
+// was claimed (lease renewals do not change it).
+func botETA(j store.BotJob, platform string, moves, botGames int, now time.Time) time.Duration {
+	if botGames <= 0 {
+		botGames = 2000
+	}
+	var elapsed time.Duration
+	if j.Status == "running" {
+		elapsed = now.Sub(j.UpdatedAt)
+	}
+	remaining := func(total time.Duration) time.Duration {
+		if left := total - elapsed; left > minRemainingStep {
+			return left
+		}
+		return minRemainingStep
+	}
+	train := func(n int) time.Duration { return trainFixed + time.Duration(n)*trainPerMove }
+	if j.Kind == "bot.fetch" {
+		expected := botGames * movesPerGame
+		if moves > expected {
+			expected = moves
+		}
+		perGame := fetchPerGameChessCom
+		if platform == "lichess" {
+			perGame = fetchPerGameLichess
+		}
+		return remaining(time.Duration(botGames)*perGame) + train(expected)
+	}
+	return remaining(train(moves))
 }

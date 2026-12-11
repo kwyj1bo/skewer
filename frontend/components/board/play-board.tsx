@@ -310,6 +310,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             )}
           </Panel>
 
+          {opponent && <BotPanel info={botInfo} name={opponent.username} onTrain={() => api.trainBot(opponent.playerId, opponent.timeClass).then(() => api.bot(opponent.playerId, opponent.timeClass)).then(setBotInfo).catch(() => {})} />}
           {opponent && (
             <Panel title={`${opponent.username}'s choices here`}>
               {turn !== opponent.color ? (
@@ -398,7 +399,6 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             </Panel>
           )}
 
-          {opponent && <BotPanel info={botInfo} name={opponent.username} onTrain={() => api.trainBot(opponent.playerId, opponent.timeClass).then(() => api.bot(opponent.playerId, opponent.timeClass)).then(setBotInfo).catch(() => {})} />}
           {assistant && <AssistantPanel fen={fen} scoutId={assistant.scoutId} rating={assistant.rating} opponent={opponent} />}
         </aside>
       </div>
@@ -498,15 +498,21 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
           <p>Fine-tuning on {m.games} games did not beat the {info.bot.baseModel.replace("base-", "")}-level model ({pct(m.tuned.top1)} vs {pct(m.base.top1)}), so that model plays for them. More games usually help.</p>
         )
       ) : (
-        <p>No personal bot yet. Out of their games, a model of {info.baseModel.replace("base-", "")}-level players answers.</p>
+        <p>No personal bot yet. For now, out of their games, a stand-in model of {info.baseModel.replace("base-", "")}-level players answers.</p>
       )}
       {busy ? (
-        <p className="mt-2 text-[#1dd5a0]">
-          {info.job!.kind === "bot.fetch" ? "Downloading their games to train on…" : "Training a bot on their moves…"} ({info.job!.status})
-        </p>
+        <div className="mt-2 rounded-md bg-[#16211f] px-3 py-2">
+          <p className="font-semibold text-[#1dd5a0]">
+            {info.job!.kind === "bot.fetch" ? `Downloading ${name}'s games to learn from…` : `Learning to play like ${name}…`}
+            {info.etaSeconds !== undefined && <span className="font-normal text-[#cfe0dc]"> {formatEta(info.etaSeconds)}</span>}
+          </p>
+          <p className="mt-1 text-xs text-[#8fb3aa]">
+            {info.job!.status === "queued" ? "Waiting for the trainer. " : ""}It runs in the background; you can keep playing. Until it is ready, {name}&apos;s real opening moves are played, then the stand-in model.
+          </p>
+        </div>
       ) : (
         <>
-          {info.job?.status === "dead" && info.job.error && <p className="mt-2 text-xs text-[#ffb4b4]">Last training failed: {info.job.error.replace(/^\w+: /, "")}</p>}
+          {info.job?.status === "dead" && info.job.error && <p className="mt-2 text-xs text-[#ffb4b4]">Could not train a bot: {info.job.error.replace(/^\w+: /, "")}</p>}
           <button onClick={onTrain} className="mt-2 rounded-full bg-[#20302f] px-3 py-1 text-xs font-semibold hover:bg-[#2a3c3b]">
             {info.bot ? "Retrain on new games" : "Train a bot on their games"}
           </button>
@@ -517,6 +523,12 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+function formatEta(seconds: number): string {
+  if (seconds < 60) return "less than a minute left";
+  const m = Math.round(seconds / 60);
+  return `about ${m} minute${m === 1 ? "" : "s"} left`;
+}
 
 const phaseRates = (r: Partial<Record<Phase, number>>) =>
   (["opening", "middlegame", "endgame"] as const).filter((p) => r[p] !== undefined).map((p) => `${pct(r[p]!)} of ${p} moves`).join(", ");
