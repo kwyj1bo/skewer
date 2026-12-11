@@ -347,19 +347,21 @@ function PatternsView({ p, onPick, inReport }: { p: Patterns | null; onPick: (g:
     <div>
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">{title}</h3>
       {rows.length === 0 ? <p className="text-sm text-[#8fb3aa]">No clear pattern.</p> : (
-        <ul className="flex flex-col gap-1.5 text-sm">
+        <ul className="flex flex-col gap-2.5 text-sm">
           {rows.map((t) => (
-            <li key={t.theme} className="flex items-center gap-3">
-              <span className="w-44 shrink-0 capitalize">{t.label}</span>
-              <span className="h-2 flex-1 overflow-hidden rounded-full bg-[#20302f]"><span className="block h-full bg-[#1dd5a0]" style={{ width: `${t.share * 100}%` }} /></span>
-              <span className="w-24 shrink-0 text-right text-xs text-[#8fb3aa]">{t.count} of {p.mistakes}</span>
-              <span className={cn("w-12 shrink-0 text-right text-xs", (t.lift ?? 0) >= 1.5 ? "text-[#ffd27a]" : "text-[#8fb3aa]")}
-                title="How much more often than other scouted players">{t.lift !== undefined ? `${t.lift.toFixed(1)}x` : ""}</span>
-              <span className="flex gap-1">
+            <li key={t.theme} className="flex min-w-0 flex-col gap-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1 truncate capitalize">{t.label}</span>
+                <span className="shrink-0 text-xs text-[#8fb3aa]">{t.count} of {p.mistakes}</span>
+                {t.lift !== undefined && (
+                  <span className={cn("shrink-0 text-xs", t.lift >= 1.5 ? "text-[#ffd27a]" : "text-[#8fb3aa]")}
+                    title="How much more often than other scouted players">{t.lift.toFixed(1)}x</span>
+                )}
                 {t.examples.filter((e) => inReport(e.gameId, e.ply)).slice(0, 2).map((e, i) => (
-                  <button key={i} onClick={() => onPick(e.gameId, e.ply)} className="rounded bg-[#20302f] px-1.5 text-xs hover:bg-[#2a3c3b]">see</button>
+                  <button key={i} onClick={() => onPick(e.gameId, e.ply)} className="shrink-0 rounded bg-[#20302f] px-1.5 text-xs hover:bg-[#2a3c3b]">see</button>
                 ))}
-              </span>
+              </div>
+              <span className="h-1.5 overflow-hidden rounded-full bg-[#20302f]"><span className="block h-full bg-[#1dd5a0]" style={{ width: `${t.share * 100}%` }} /></span>
             </li>
           ))}
         </ul>
@@ -371,7 +373,7 @@ function PatternsView({ p, onPick, inReport }: { p: Patterns | null; onPick: (g:
       {p.headline.length > 0 && (
         <ul className="flex flex-col gap-2">{p.headline.map((h) => <li key={h} className="flex gap-3 rounded-lg bg-[#1d2d2e] px-4 py-3"><span className="text-[#1dd5a0]">▸</span>{h}</li>)}</ul>
       )}
-      <div className="grid gap-8 md:grid-cols-2">
+      <div className="grid gap-8 md:grid-cols-2 [&>*]:min-w-0">
         {table("Tactics they missed", p.missed)}
         {table("Tactics they allowed", p.allowed)}
       </div>
