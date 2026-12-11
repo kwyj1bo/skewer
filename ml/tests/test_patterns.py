@@ -88,3 +88,23 @@ def test_summarise_counts_themes():
     assert s["missed"][0]["theme"] == "fork" and s["missed"][0]["count"] == 3
     assert s["headline"] == ["Most often misses forks (3 of 4 mistakes)."]
     assert s["clusters"][0]["size"] == 3 and s["clusters"][0]["themes"] == ["fork"]
+
+
+def test_summarise_names_the_theme_that_stands_out():
+    n = 20
+    mistakes = [{"game_id": 1, "ply": i, "phase": "middlegame"} for i in range(n)]
+    missed = np.zeros((n, len(THEMES)))
+    missed[:8, THEMES.index("fork")] = 0.9  # common everywhere: lift 0.4 / 0.2 = 2
+    missed[:4, THEMES.index("skewer")] = 0.9  # rare in puzzles: lift 0.2 / 0.02 = 10
+    allowed = np.zeros((n, len(THEMES)))
+    s = summarise(mistakes, missed, allowed, np.full(n, -1), {"fork": 0.2, "skewer": 0.02})
+    assert s["missed"][0]["theme"] == "fork" and s["missed"][0]["lift"] == 2.0
+    assert s["headline"][-1] == "Misses skewers 10.0x as often as the puzzle base rate (4 of 20 mistakes)."
+
+
+def test_load_base_rates(tmp_path):
+    from skewer_ml.patterns import load_base_rates
+
+    (tmp_path / "themes.metrics.json").write_text('{"prevalence": {"fork": 0.17, "zugzwang": 0}}')
+    assert load_base_rates(str(tmp_path / "themes.pt")) == {"fork": 0.17}
+    assert load_base_rates(str(tmp_path / "missing.pt")) == {}
