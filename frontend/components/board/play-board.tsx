@@ -58,6 +58,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   const [band, setBand] = useState<(typeof BANDS)[number]>("1500");
   const [human, setHuman] = useState<{ fen: string; url: string; pred: Prediction } | null>(null);
   const [showHuman, setShowHuman] = useState(true);
+  const [flipped, setFlipped] = useState(false);
 
   // Which network plays for the opponent (or for "a player of this rating").
   const modelUrl = opponent ? (botInfo ? botInfo.modelUrl ?? `/models/${botInfo.baseModel}.onnx` : null) : `/models/base-${band}.onnx`;
@@ -216,158 +217,239 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   const share = top ? whiteShare(top.cp, top.mate) : 0.5;
   const humanPred = human && human.fen === fen && human.url === modelUrl ? human.pred : null;
   const bookMoves = book?.fen === fen ? book.moves : [];
+  const boardOrientation = flipped ? (orientation === "white" ? "black" : "white") : orientation;
+  const rows = moveRows(start, line);
 
   return (
-    <div className="flex flex-col gap-5 xl:flex-row">
-      <div className="flex gap-2">
-        {showEngine && (
-          <div className="relative w-3 overflow-hidden rounded bg-[#20302f]" title="Engine evaluation">
-            <div className="absolute bottom-0 w-full bg-[#eef2f1] transition-all duration-500"
-              style={{ height: `${(orientation === "white" ? share : 1 - share) * 100}%` }} />
-          </div>
-        )}
-        <div className="w-[min(92vw,560px)]">
-          <Chessboard options={{
-            id: "skewer-board",
-            position: fen,
-            boardOrientation: orientation,
-            arrows,
-            squareStyles,
-            allowDrawingArrows: true,
-            darkSquareStyle: { backgroundColor: "#4b7d6f" },
-            lightSquareStyle: { backgroundColor: "#dfe8df" },
-            canDragPiece: ({ piece }) => canMove(piece.pieceType[0] === "w" ? "white" : "black"),
-            onPieceDrop: ({ sourceSquare, targetSquare }) => !!targetSquare && tryMove(sourceSquare, targetSquare),
-            onSquareClick: ({ square, piece }) => {
-              if (selected && selected !== square && tryMove(selected, square)) return;
-              setSelected(piece && canMove(piece.pieceType[0] === "w" ? "white" : "black") ? square : null);
-            },
-          }} />
-        </div>
-      </div>
-
-      <aside className="flex w-full max-w-[420px] flex-col gap-4 text-sm text-[#cfe0dc]">
-        <div className="flex flex-wrap gap-2">
-          <ModeButton active={mode === "analyse"} onClick={() => setMode("analyse")}>Analyse</ModeButton>
-          {opponent && (
-            <ModeButton active={mode === "play"} onClick={() => { setMode("play"); setStatus(`You have ${opponent.color === "white" ? "black" : "white"}. ${opponent.username} replies from their own games.`); }}>
-              Play vs {opponent.username}
-            </ModeButton>
-          )}
-          <ModeButton active={showEngine} onClick={() => setShowEngine((v) => !v)}>Engine {showEngine ? "on" : "off"}</ModeButton>
-          <ModeButton active={showHuman} onClick={() => setShowHuman((v) => !v)}>Human view {showHuman ? "on" : "off"}</ModeButton>
-          <ModeButton onClick={() => { setLine([{ fen: start }]); setCursor(0); setStatus(""); }}>Reset</ModeButton>
-        </div>
-
-        {status && <p className="rounded-md bg-[#20302f] px-3 py-2 text-[#e9f3f0]">{status}</p>}
-        {gameOver && <p className="font-semibold text-[#1dd5a0]">{describeEnd(game)}</p>}
-        {thinking && <p className="text-[#8fb3aa]">{opponent?.username} is thinking…</p>}
-
-        {showEngine && (
-          <section>
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">Engine</h3>
-            {lines.length === 0 && !gameOver && <p className="text-[#8fb3aa]">Analysing…</p>}
-            <ul className="space-y-1">
-              {lines.map((l, i) => (
-                <li key={`${i}-${l.move}`} className="flex gap-2">
-                  <span className="w-14 shrink-0 font-semibold text-[#eef2f1]">{formatEval(l.cp, l.mate)}</span>
-                  <button className="truncate text-left hover:text-[#1dd5a0]" onClick={() => mode === "analyse" && push(l.move, "you")}
-                    title={mode === "analyse" ? "Play this move" : undefined}>
-                    {(l.pvSan ?? [l.san]).slice(0, 8).join(" ")}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {top && <p className="mt-1 text-xs text-[#6f918a]">Depth {top.depth}</p>}
-          </section>
-        )}
-
-        {showHuman && (
-          <section>
-            <h3 className="mb-1 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">
-              <span>Human view: {modelLabel}</span>
-              {!opponent && (
-                <span className="flex gap-1 normal-case">
-                  {BANDS.map((b) => (
-                    <button key={b} onClick={() => setBand(b)} className={`rounded px-1.5 ${band === b ? "bg-[#1dd5a0] text-[#07272e]" : "bg-[#20302f]"}`}>{b}</button>
-                  ))}
-                </span>
-              )}
-            </h3>
-            {humanPred ? (
-              <>
-                <WDLBar wdl={humanPred.wdl} turn={turn} />
-                <ul className="mt-2 space-y-0.5">
-                  {humanPred.moves.slice(0, 4).map((m) => (
-                    <li key={uciOf(m.move)} className="flex items-center gap-2">
-                      <button className="w-14 text-left font-semibold text-[#eef2f1] hover:text-[#1dd5a0]" onClick={() => mode === "analyse" && push(uciOf(m.move), "you")}>{m.move.san}</button>
-                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#20302f]"><span className="block h-full bg-[#8fb3aa]" style={{ width: `${m.p * 100}%` }} /></span>
-                      <span className="w-10 text-right text-xs">{Math.round(m.p * 100)}%</span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-1 text-xs text-[#6f918a]">Moves this kind of player tends to choose, and how games from here usually end for the side to move. Not the engine&apos;s opinion.</p>
-              </>
-            ) : !gameOver && <p className="text-[#8fb3aa]">Loading model…</p>}
-          </section>
-        )}
-
-        {opponent && <BotPanel info={botInfo} name={opponent.username} onTrain={() => api.trainBot(opponent.playerId, opponent.timeClass).then(() => api.bot(opponent.playerId, opponent.timeClass)).then(setBotInfo).catch(() => {})} />}
-        {assistant && <AssistantPanel fen={fen} scoutId={assistant.scoutId} rating={assistant.rating} opponent={opponent} />}
-
-        {opponent && (
-          <section>
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">
-              {opponent.username}&apos;s choices here
-            </h3>
-            {turn !== opponent.color ? (
-              <p className="text-[#8fb3aa]">Your move. Their replies from real games show up after it.</p>
-            ) : bookMoves.length === 0 ? (
-              <p className="text-[#8fb3aa]">They never reached this position in the scouted games.</p>
-            ) : (
-              <table className="w-full">
-                <tbody>
-                  {bookMoves.slice(0, 6).map((m) => (
-                    <tr key={m.uci} className="border-b border-[#2a3c3b]">
-                      <td className="py-1 font-semibold text-[#eef2f1]">
-                        <button disabled={mode === "play"} onClick={() => push(m.uci, "book")} className="hover:text-[#1dd5a0] disabled:hover:text-inherit">{m.san}</button>
-                      </td>
-                      <td className="py-1 text-right">{m.count} {m.count === 1 ? "game" : "games"}</td>
-                      <td className="py-1 text-right">{Math.round(m.score * 100)}% score</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+    <div className="@container w-full">
+      <div className="grid items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
+        {/* Board column: always square, never taller than the screen. */}
+        <div className="flex min-w-0 flex-col gap-3 @4xl:sticky @4xl:top-6">
+          <div className="mx-auto flex w-full max-w-[min(100%,calc(100svh-11rem),680px)] gap-2">
+            {showEngine && (
+              <div className="relative w-2.5 shrink-0 overflow-hidden rounded-full bg-[#2f4442]" title="Engine evaluation">
+                <div className="absolute bottom-0 w-full rounded-full bg-[#eef2f1] transition-all duration-500"
+                  style={{ height: `${(boardOrientation === "white" ? share : 1 - share) * 100}%` }} />
+              </div>
             )}
-          </section>
-        )}
-
-        <section>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">Moves</h3>
-          <div className="flex flex-wrap gap-x-2 gap-y-1">
-            {line.slice(1).map((n, i) => (
-              <button key={i} onClick={() => setCursor(i + 1)}
-                className={`rounded px-1 ${cursor === i + 1 ? "bg-[#1dd5a0] text-[#07272e]" : "hover:bg-[#20302f]"} ${n.by === "book" ? "underline decoration-[#1dd5a0]/60" : ""}`}>
-                {n.san}
-              </button>
-            ))}
-            {line.length === 1 && <span className="text-[#6f918a]">Move a piece to start. ← and → step through the line.</span>}
+            <div className="aspect-square min-w-0 flex-1 overflow-hidden rounded-md shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
+              <Chessboard options={{
+                id: "skewer-board",
+                position: fen,
+                boardOrientation,
+                arrows,
+                squareStyles,
+                allowDrawingArrows: true,
+                darkSquareStyle: { backgroundColor: "#4b7d6f" },
+                lightSquareStyle: { backgroundColor: "#dfe8df" },
+                canDragPiece: ({ piece }) => canMove(piece.pieceType[0] === "w" ? "white" : "black"),
+                onPieceDrop: ({ sourceSquare, targetSquare }) => !!targetSquare && tryMove(sourceSquare, targetSquare),
+                onSquareClick: ({ square, piece }) => {
+                  if (selected && selected !== square && tryMove(selected, square)) return;
+                  setSelected(piece && canMove(piece.pieceType[0] === "w" ? "white" : "black") ? square : null);
+                },
+              }} />
+            </div>
           </div>
-          <p className="mt-2 text-xs text-[#6f918a]">Underlined moves came from the opponent&apos;s real games.</p>
-        </section>
-      </aside>
+
+          <div className="mx-auto flex w-full max-w-[min(100%,calc(100svh-11rem),680px)] items-center gap-1">
+            <NavButton label="First move" disabled={cursor === 0} onClick={() => setCursor(0)}>⏮</NavButton>
+            <NavButton label="Previous move" disabled={cursor === 0} onClick={() => setCursor((c) => Math.max(0, c - 1))}>◀</NavButton>
+            <NavButton label="Next move" disabled={atEnd} onClick={() => setCursor((c) => Math.min(line.length - 1, c + 1))}>▶</NavButton>
+            <NavButton label="Last move" disabled={atEnd} onClick={() => setCursor(line.length - 1)}>⏭</NavButton>
+            <NavButton label="Flip board" onClick={() => setFlipped((f) => !f)}>⇅</NavButton>
+            <span className="ml-auto font-mono text-sm text-[#cfe0dc]">
+              {gameOver ? describeEnd(game) : showEngine && top ? formatEval(top.cp, top.mate) : ""}
+            </span>
+          </div>
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-3 text-sm text-[#cfe0dc]">
+          <Panel>
+            <div className="flex flex-wrap items-center gap-2">
+              {opponent ? (
+                <div className="flex rounded-full bg-[#16211f] p-0.5">
+                  <Segment active={mode === "analyse"} onClick={() => setMode("analyse")}>Analyse</Segment>
+                  <Segment active={mode === "play"} onClick={() => { setMode("play"); setStatus(`You have ${opponent.color === "white" ? "black" : "white"}. ${opponent.username} replies from their own games.`); }}>
+                    Play vs {opponent.username}
+                  </Segment>
+                </div>
+              ) : (
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">Analysis</span>
+              )}
+              <button onClick={() => { setLine([{ fen: start }]); setCursor(0); setStatus(""); }}
+                className="ml-auto rounded-full px-3 py-1 text-xs font-semibold text-[#8fb3aa] hover:bg-[#20302f] hover:text-[#cfe0dc]">
+                Reset
+              </button>
+            </div>
+            <div className="mt-3 flex gap-4 text-xs">
+              <Toggle on={showEngine} onClick={() => setShowEngine((v) => !v)}>Engine</Toggle>
+              <Toggle on={showHuman} onClick={() => setShowHuman((v) => !v)}>Human view</Toggle>
+            </div>
+            {(status || thinking) && (
+              <p className="mt-3 rounded-md bg-[#16211f] px-3 py-2 text-[#e9f3f0]">
+                {thinking ? `${opponent?.username} is thinking…` : status}
+              </p>
+            )}
+          </Panel>
+
+          {opponent && (
+            <Panel title={`${opponent.username}'s choices here`}>
+              {turn !== opponent.color ? (
+                <p className="text-[#8fb3aa]">Your move. Their replies from real games show up after it.</p>
+              ) : bookMoves.length === 0 ? (
+                <p className="text-[#8fb3aa]">They never reached this position in the scouted games.</p>
+              ) : (
+                <table className="w-full">
+                  <tbody>
+                    {bookMoves.slice(0, 6).map((m) => (
+                      <tr key={m.uci} className="border-b border-[#2a3c3b] last:border-0">
+                        <td className="py-1 font-semibold text-[#eef2f1]">
+                          <button disabled={mode === "play"} onClick={() => push(m.uci, "book")} className="hover:text-[#1dd5a0] disabled:hover:text-inherit">{m.san}</button>
+                        </td>
+                        <td className="py-1 text-right">{m.count} {m.count === 1 ? "game" : "games"}</td>
+                        <td className="py-1 text-right">{Math.round(m.score * 100)}% score</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Panel>
+          )}
+
+          <Panel title="Moves">
+            {rows.length === 0 ? (
+              <p className="text-[#6f918a]">Move a piece to start. ← and → step through the line.</p>
+            ) : (
+              <ol className="grid max-h-56 grid-cols-[2.5rem_1fr_1fr] overflow-y-auto font-mono text-[13px]">
+                {rows.map((r) => (
+                  <li key={r.no} className="contents">
+                    <span className="py-0.5 text-[#6f918a]">{r.no}.</span>
+                    {[r.white, r.black].map((ply, k) => ply ? (
+                      <button key={k} onClick={() => setCursor(ply.index)}
+                        className={`justify-self-start rounded px-1.5 py-0.5 text-left ${cursor === ply.index ? "bg-[#1dd5a0] text-[#07272e]" : "hover:bg-[#20302f]"} ${ply.node.by === "book" ? "underline decoration-[#1dd5a0]/60 underline-offset-2" : ""}`}>
+                        {ply.node.san}
+                      </button>
+                    ) : <span key={k} className="px-1.5 py-0.5 text-[#6f918a]">{k === 0 ? "…" : ""}</span>)}
+                  </li>
+                ))}
+              </ol>
+            )}
+            {opponent && <p className="mt-2 text-xs text-[#6f918a]">Underlined moves came from {opponent.username}&apos;s real games.</p>}
+          </Panel>
+
+          {showEngine && (
+            <Panel title="Engine" aside={top ? `depth ${top.depth}` : undefined}>
+              {lines.length === 0 && !gameOver && <p className="text-[#8fb3aa]">Analysing…</p>}
+              <ul className="space-y-1">
+                {lines.map((l, i) => (
+                  <li key={`${i}-${l.move}`} className="flex gap-3">
+                    <span className="w-12 shrink-0 font-mono font-semibold text-[#eef2f1]">{formatEval(l.cp, l.mate)}</span>
+                    <button className="truncate text-left font-mono text-[13px] hover:text-[#1dd5a0]" onClick={() => mode === "analyse" && push(l.move, "you")}
+                      title={mode === "analyse" ? "Play this move" : undefined}>
+                      {(l.pvSan ?? [l.san]).slice(0, 8).join(" ")}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+
+          {showHuman && (
+            <Panel title={`Human view: ${modelLabel}`} aside={!opponent ? (
+              <span className="flex gap-1 normal-case">
+                {BANDS.map((b) => (
+                  <button key={b} onClick={() => setBand(b)} className={`rounded px-1.5 ${band === b ? "bg-[#1dd5a0] text-[#07272e]" : "bg-[#16211f]"}`}>{b}</button>
+                ))}
+              </span>
+            ) : undefined}>
+              {humanPred ? (
+                <>
+                  <WDLBar wdl={humanPred.wdl} turn={turn} />
+                  <ul className="mt-2 space-y-0.5">
+                    {humanPred.moves.slice(0, 4).map((m) => (
+                      <li key={uciOf(m.move)} className="flex items-center gap-2">
+                        <button className="w-14 text-left font-mono font-semibold text-[#eef2f1] hover:text-[#1dd5a0]" onClick={() => mode === "analyse" && push(uciOf(m.move), "you")}>{m.move.san}</button>
+                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#16211f]"><span className="block h-full bg-[#8fb3aa]" style={{ width: `${m.p * 100}%` }} /></span>
+                        <span className="w-10 text-right text-xs">{Math.round(m.p * 100)}%</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-xs text-[#6f918a]">Moves this kind of player tends to choose, and how games from here usually end. Not the engine&apos;s opinion.</p>
+                </>
+              ) : !gameOver && <p className="text-[#8fb3aa]">Loading model…</p>}
+            </Panel>
+          )}
+
+          {opponent && <BotPanel info={botInfo} name={opponent.username} onTrain={() => api.trainBot(opponent.playerId, opponent.timeClass).then(() => api.bot(opponent.playerId, opponent.timeClass)).then(setBotInfo).catch(() => {})} />}
+          {assistant && <AssistantPanel fen={fen} scoutId={assistant.scoutId} rating={assistant.rating} opponent={opponent} />}
+        </aside>
+      </div>
     </div>
   );
 }
 
-function ModeButton({ active, onClick, children }: { active?: boolean; onClick: () => void; children: React.ReactNode }) {
+type Ply = { index: number; node: Node };
+
+/** Groups the line into numbered rows ("12. Nf3 Nc6"), starting from the start position's move number. */
+function moveRows(start: string, line: Node[]): { no: number; white?: Ply; black?: Ply }[] {
+  const parts = start.split(" ");
+  let no = Number(parts[5]) || 1;
+  let white = parts[1] !== "b";
+  const rows: { no: number; white?: Ply; black?: Ply }[] = [];
+  for (let i = 1; i < line.length; i++) {
+    if (white || rows.length === 0) rows.push({ no });
+    const row = rows[rows.length - 1];
+    if (white) row.white = { index: i, node: line[i] };
+    else { row.black = { index: i, node: line[i] }; no++; }
+    white = !white;
+  }
+  return rows;
+}
+
+function Panel({ title, aside, children }: { title?: string; aside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="rounded-lg border border-[#20302f] bg-[#1a2726] p-3">
+      {title && (
+        <h3 className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">
+          <span className="truncate">{title}</span>
+          {aside && <span className="shrink-0 font-normal normal-case text-[#6f918a]">{aside}</span>}
+        </h3>
+      )}
+      {children}
+    </section>
+  );
+}
+
+function Segment({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button onClick={onClick}
-      className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${active ? "bg-[#1dd5a0] text-[#07272e]" : "bg-[#20302f] text-[#cfe0dc] hover:bg-[#2a3c3b]"}`}>
+      className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${active ? "bg-[#1dd5a0] text-[#07272e]" : "text-[#cfe0dc] hover:text-white"}`}>
       {children}
     </button>
   );
 }
+
+function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button role="switch" aria-checked={on} onClick={onClick} className="flex items-center gap-2 text-[#cfe0dc]">
+      <span className={`relative h-4 w-7 rounded-full transition-colors ${on ? "bg-[#1dd5a0]" : "bg-[#2a3c3b]"}`}>
+        <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? "left-3.5" : "left-0.5"}`} />
+      </span>
+      {children}
+    </button>
+  );
+}
+
+function NavButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button aria-label={label} title={label} disabled={disabled} onClick={onClick}
+      className="grid h-8 w-10 place-items-center rounded-md bg-[#1a2726] text-[#cfe0dc] hover:bg-[#2a3c3b] disabled:opacity-35 disabled:hover:bg-[#1a2726]">
+      {children}
+    </button>
+  );
+}
+
 
 function WDLBar({ wdl, turn }: { wdl: [number, number, number]; turn: "white" | "black" }) {
   const [loss, draw, win] = wdl;
@@ -389,7 +471,7 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
   const busy = info.job && (info.job.status === "queued" || info.job.status === "running");
   const m = info.bot?.metrics;
   return (
-    <section className="rounded-lg bg-[#1d2d2e] p-3">
+    <section className="rounded-lg border border-[#20302f] bg-[#1a2726] p-3">
       <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">{name}&apos;s bot</h3>
       {info.bot && m ? (
         info.bot.personal ? (
