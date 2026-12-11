@@ -354,7 +354,7 @@ function PatternsView({ p, onPick, inReport }: { p: Patterns | null; onPick: (g:
               <span className="h-2 flex-1 overflow-hidden rounded-full bg-[#20302f]"><span className="block h-full bg-[#1dd5a0]" style={{ width: `${t.share * 100}%` }} /></span>
               <span className="w-24 shrink-0 text-right text-xs text-[#8fb3aa]">{t.count} of {p.mistakes}</span>
               <span className={cn("w-12 shrink-0 text-right text-xs", (t.lift ?? 0) >= 1.5 ? "text-[#ffd27a]" : "text-[#8fb3aa]")}
-                title="How much more often than in Lichess puzzles">{t.lift !== undefined ? `${t.lift.toFixed(1)}x` : ""}</span>
+                title="How much more often than other scouted players">{t.lift !== undefined ? `${t.lift.toFixed(1)}x` : ""}</span>
               <span className="flex gap-1">
                 {t.examples.filter((e) => inReport(e.gameId, e.ply)).slice(0, 2).map((e, i) => (
                   <button key={i} onClick={() => onPick(e.gameId, e.ply)} className="rounded bg-[#20302f] px-1.5 text-xs hover:bg-[#2a3c3b]">see</button>

@@ -94,17 +94,29 @@ def test_summarise_names_the_theme_that_stands_out():
     n = 20
     mistakes = [{"game_id": 1, "ply": i, "phase": "middlegame"} for i in range(n)]
     missed = np.zeros((n, len(THEMES)))
-    missed[:8, THEMES.index("fork")] = 0.9  # common everywhere: lift 0.4 / 0.2 = 2
-    missed[:4, THEMES.index("skewer")] = 0.9  # rare in puzzles: lift 0.2 / 0.02 = 10
+    missed[:8, THEMES.index("fork")] = 0.9  # common for everyone: lift 0.4 / 0.2 = 2
+    missed[:4, THEMES.index("skewer")] = 0.9  # rare for others: lift 0.2 / 0.02 = 10
     allowed = np.zeros((n, len(THEMES)))
     s = summarise(mistakes, missed, allowed, np.full(n, -1), {"fork": 0.2, "skewer": 0.02})
     assert s["missed"][0]["theme"] == "fork" and s["missed"][0]["lift"] == 2.0
-    assert s["headline"][-1] == "Misses skewers 10.0x as often as the puzzle base rate (4 of 20 mistakes)."
+    assert s["headline"][-1] == "Misses skewers 10.0x as often as other players (4 of 20 mistakes)."
 
 
-def test_load_base_rates(tmp_path):
-    from skewer_ml.patterns import load_base_rates
 
-    (tmp_path / "themes.metrics.json").write_text('{"prevalence": {"fork": 0.17, "zugzwang": 0}}')
-    assert load_base_rates(str(tmp_path / "themes.pt")) == {"fork": 0.17}
-    assert load_base_rates(str(tmp_path / "missing.pt")) == {}
+def test_reference_rates_need_enough_other_players(dsn):
+    from skewer_ml import patterns
+
+    torch.manual_seed(0)
+    model = ThemeNet(PolicyValueNet(ModelConfig(1, 8))).eval()
+    with psycopg.connect(dsn) as conn:
+        pid, sid = seed_games(conn, 8)
+        run_patterns(conn, model, "test", sid)
+        # Only the player's own mistakes are stored: nothing to compare with.
+        assert patterns.reference_rates(conn, pid) == {}
+        old = patterns.REF_MIN_MISTAKES, patterns.REF_MIN_PLAYERS
+        patterns.REF_MIN_MISTAKES, patterns.REF_MIN_PLAYERS = 1, 1
+        try:
+            rates = patterns.reference_rates(conn, -1)  # every stored mistake belongs to "another" player
+        finally:
+            patterns.REF_MIN_MISTAKES, patterns.REF_MIN_PLAYERS = old
+        assert rates and all(0 < r <= 1 for r in rates.values())

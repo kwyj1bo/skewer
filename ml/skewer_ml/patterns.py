@@ -68,21 +68,34 @@ def arrays(encs: list) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
             np.array([e.ep for e in encs], dtype=np.int8))
 
 
-def load_base_rates(model_path: str) -> dict[str, float]:
-    """Theme prevalence in the held-out puzzle set, saved next to the model as <name>.metrics.json."""
-    path = model_path.removesuffix(".pt") + ".metrics.json"
-    try:
-        with open(path) as f:
-            return {t: float(v) for t, v in json.load(f).get("prevalence", {}).items() if v > 0}
-    except (OSError, ValueError):
+REF_MIN_MISTAKES = 300  # reference rates need this many mistakes ...
+REF_MIN_PLAYERS = 5  # ... from at least this many other players
+
+
+def reference_rates(conn: psycopg.Connection, player_id: int) -> dict[str, float]:
+    """Share of mistakes in which each theme was missed, over every other scouted player.
+
+    The theme model learned on puzzles, and real mistake positions are not puzzles: it
+    flags some themes (trapped pieces, for one) far more often than puzzles contain them.
+    So a player's rates are compared with other players' rates from the same model,
+    never with puzzle prevalence. Empty until there is enough data."""
+    cols = ", ".join(f"sum((coalesce((missed->>'{t}')::float, 0) >= %(th)s)::int)" for t in THEMES)
+    row = conn.execute(
+        f"SELECT count(*), count(DISTINCT player_id), {cols} FROM mistake_embeddings WHERE player_id <> %(p)s",
+        {"p": player_id, "th": THRESHOLD},
+    ).fetchone()
+    n, players = row[0], row[1]
+    if n < REF_MIN_MISTAKES or players < REF_MIN_PLAYERS:
         return {}
+    return {t: c / n for t, c in zip(THEMES, row[2:]) if c > 0}
 
 
 def summarise(mistakes: list[dict], missed: np.ndarray, allowed: np.ndarray, clusters: np.ndarray,
               base_rates: dict[str, float] | None = None) -> dict:
-    """Theme counts per mistake. With base_rates, each theme also gets a lift: its share
-    among this player's mistakes divided by its share among Lichess puzzles. Forks are the
-    most common theme for almost everyone, so the lift names what stands out for this player."""
+    """Theme counts per mistake. With base_rates (see reference_rates), each theme also gets
+    a lift: its share among this player's mistakes divided by its share among other players'
+    mistakes. Forks are the most common theme for almost everyone, so the lift names what
+    stands out for this player."""
     n = len(mistakes)
     base_rates = base_rates or {}
 
@@ -121,7 +134,7 @@ def summarise(mistakes: list[dict], missed: np.ndarray, allowed: np.ndarray, clu
         headline.append(f"Most often allows {allowed_t[0]['label']} ({allowed_t[0]['count']} of {n} mistakes).")
     standout = standout_theme(missed_t, n)
     if standout:
-        headline.append(f"Misses {standout['label']} {standout['lift']:.1f}x as often as the puzzle base rate "
+        headline.append(f"Misses {standout['label']} {standout['lift']:.1f}x as often as other players "
                         f"({standout['count']} of {n} mistakes).")
     return {"mistakes": n, "missed": missed_t, "allowed": allowed_t, "clusters": groups[:6], "headline": headline,
             "threshold": THRESHOLD}
@@ -134,8 +147,7 @@ def standout_theme(table: list[dict], n: int) -> dict | None:
     return max(cands, key=lambda r: r["lift"]) if cands else None
 
 
-def run_patterns(conn: psycopg.Connection, model, model_name: str, scout_id: str,
-                 base_rates: dict[str, float] | None = None) -> dict:
+def run_patterns(conn: psycopg.Connection, model, model_name: str, scout_id: str) -> dict:
     row = conn.execute("SELECT player_id FROM scouts WHERE id = %s", (scout_id,)).fetchone()
     if row is None:
         raise Permanent(f"scout {scout_id} not found")
@@ -154,7 +166,7 @@ def run_patterns(conn: psycopg.Connection, model, model_name: str, scout_id: str
         allowed, _ = predict(model, *arrays(afters), dev="cpu")
         clusters = (HDBSCAN(min_cluster_size=max(3, len(mistakes) // 25), metric="euclidean").fit_predict(emb)
                     if len(mistakes) >= 10 else np.full(len(mistakes), -1))
-        summary = summarise(mistakes, missed, allowed, clusters, base_rates)
+        summary = summarise(mistakes, missed, allowed, clusters, reference_rates(conn, player_id))
         with conn.cursor() as cur:
             cur.executemany(
                 """INSERT INTO mistake_embeddings (game_id, ply, player_id, embedding, missed, allowed, cluster, model)
@@ -176,13 +188,12 @@ def run_patterns(conn: psycopg.Connection, model, model_name: str, scout_id: str
 
 def handle_patterns(dsn: str, model_path: str):
     model = None
-    base_rates = load_base_rates(model_path)
 
     def handler(job: Job) -> None:
         nonlocal model
         if model is None:
             model = load_theme_model(model_path)
         with psycopg.connect(dsn) as conn:
-            s = run_patterns(conn, model, "themes-v1", job.payload["scoutId"], base_rates)
+            s = run_patterns(conn, model, "themes-v1", job.payload["scoutId"])
             log.info("patterns for scout %s: %s", job.payload["scoutId"], " ".join(s["headline"]) or "none")
     return handler
