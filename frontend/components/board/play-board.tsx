@@ -6,7 +6,7 @@ import { Chessboard, type Arrow } from "react-chessboard";
 import { api } from "@/lib/api";
 import AssistantPanel from "@/components/assistant/assistant-panel";
 import { formatEval, fullFen, playUci, sampleBook, sideToMove, whiteShare } from "@/lib/chess";
-import { phaseOf, pickHumanMove, type Phase } from "@/lib/bot/guard";
+import { phaseOf, pickHumanMove, type Candidate, type Phase } from "@/lib/bot/guard";
 import { predict, sample, type Prediction } from "@/lib/bot/model";
 import type { BotInfo, BookMove, EngineLine } from "@/lib/types";
 
@@ -157,7 +157,9 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             const pred = await predict(modelUrl, game);
             const rates = botInfo?.errorRates;
             if (rates) {
-              const guarded = await guardedMove(fen, game, pred, rates, temperature);
+              // The guard needs the engine; if the engine is busy or rate
+              // limited, the bot's own choice below still plays.
+              const guarded = await guardedMove(fen, game, pred, rates, temperature).catch(() => null);
               if (guarded) {
                 push(guarded.uci, guarded.by);
                 setStatus(guarded.describe(opponent.username, modelLabel));
@@ -503,11 +505,11 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
       {busy ? (
         <div className="mt-2 rounded-md bg-[#16211f] px-3 py-2">
           <p className="font-semibold text-[#1dd5a0]">
-            {info.job!.kind === "bot.fetch" ? `Downloading ${name}'s games to learn from…` : `Learning to play like ${name}…`}
+            {info.job!.kind === "bot.fetch" ? `Downloading ${name}'s ${info.bot ? "new " : ""}games to learn from…` : `Learning to play like ${name}…`}
             {info.etaSeconds !== undefined && <span className="font-normal text-[#cfe0dc]"> {formatEta(info.etaSeconds)}</span>}
           </p>
           <p className="mt-1 text-xs text-[#8fb3aa]">
-            {info.job!.status === "queued" ? "Waiting for the trainer. " : ""}It runs in the background; you can keep playing. Until it is ready, {name}&apos;s real opening moves are played, then the stand-in model.
+            {info.job!.status === "queued" ? "Waiting for the trainer. " : ""}It runs in the background; you can keep playing. {info.bot ? "Until it is ready, the current bot keeps playing." : <>Until it is ready, {name}&apos;s real opening moves are played, then the stand-in model.</>}
           </p>
         </div>
       ) : (
@@ -558,7 +560,12 @@ async function guardedMove(fen: string, game: Chess, pred: Prediction, rates: Pa
   const best = share(top.cp, top.mate);
   const known = new Map(analysis.lines.map((l) => [l.move, share(l.cp, l.mate)]));
   const likely = pred.moves.filter((m) => m.p >= 0.02).slice(0, 6);
-  const cands = await Promise.all(likely.map(async (m) => {
+  // Moves outside the engine's top lines are checked one at a time, at most
+  // three, so one bot move costs at most four engine requests. A candidate
+  // whose check fails is left out.
+  const cands: Candidate[] = [];
+  let extra = 0;
+  for (const m of likely) {
     const uci = uciOf(m.move);
     let s = known.get(uci);
     if (s === undefined) {
@@ -566,13 +573,19 @@ async function guardedMove(fen: string, game: Chess, pred: Prediction, rates: Pa
       playUci(after, uci);
       if (after.isCheckmate()) s = 1;
       else if (after.isDraw()) s = 0.5;
-      else {
-        const r = await api.analyse(after.fen(), 1, 250);
-        s = r.lines[0] ? share(r.lines[0].cp, r.lines[0].mate) : 0.5;
+      else if (extra < 3) {
+        extra++;
+        try {
+          const r = await api.analyse(after.fen(), 1, 250);
+          if (r.lines[0]) s = share(r.lines[0].cp, r.lines[0].mate);
+        } catch {
+          // left out
+        }
       }
     }
-    return { uci, san: m.move.san, p: m.p, loss: Math.max(0, best - s) };
-  }));
+    if (s !== undefined) cands.push({ uci, san: m.move.san, p: m.p, loss: Math.max(0, best - s) });
+  }
+  if (cands.length === 0) return null;
   const phase = phaseOf(game);
   const rate = rates[phase] ?? 0.1;
   const pick = pickHumanMove(cands, rate, temperature);
