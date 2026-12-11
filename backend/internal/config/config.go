@@ -36,6 +36,7 @@ type Config struct {
 
 	WorkerConcurrency int
 	JobLease          time.Duration
+	WatchlistHourUTC  int // the daily watchlist re-scout starts after this hour
 
 	MaxGamesPerScout int
 	MaxQueuedJobs    int // load shedding threshold
@@ -100,6 +101,7 @@ func Load() (Config, error) {
 		{"WORKER_CONCURRENCY", 2, &c.WorkerConcurrency},
 		{"MAX_GAMES_PER_SCOUT", 300, &c.MaxGamesPerScout},
 		{"MAX_QUEUED_JOBS", 200, &c.MaxQueuedJobs},
+		{"WATCHLIST_HOUR_UTC", 2, &c.WatchlistHourUTC},
 	}
 	for _, i := range ints {
 		if *i.dst, err = envInt(i.key, i.def); err != nil {

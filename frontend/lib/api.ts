@@ -1,6 +1,6 @@
 // Thin client for the Go API. In the browser, /api is proxied to the
 // backend by next.config.ts, so cookies and CORS stay same-origin.
-import type { BookMove, EngineLine, Scout } from "./types";
+import type { BookMove, BotInfo, EngineLine, Scout, SimilarMistake, WatchItem } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public retryAfter?: number) {
@@ -27,6 +27,10 @@ export const api = {
     if (timeClass && timeClass !== "all") q.set("timeClass", timeClass);
     return call<{ total: number; moves: BookMove[] }>(`/api/players/${playerId}/moves?${q}`);
   },
+  bot: (playerId: number, timeClass?: string) =>
+    call<BotInfo>(`/api/players/${playerId}/bot${timeClass && timeClass !== "all" ? `?timeClass=${timeClass}` : ""}`),
+  trainBot: (playerId: number, timeClass?: string) =>
+    call<{ queued: boolean }>(`/api/players/${playerId}/bot${timeClass && timeClass !== "all" ? `?timeClass=${timeClass}` : ""}`, { method: "POST" }),
   analyse: (fen: string, multiPv = 3, moveTimeMs = 500, signal?: AbortSignal) =>
     call<{ lines: EngineLine[]; gameOver?: string }>("/api/analyse", {
       method: "POST", body: JSON.stringify({ fen, multiPv, moveTimeMs }), signal,
@@ -39,6 +43,13 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, body?.error ?? "Upload failed");
     return body as { games: number; added: number; players: { username: string; games: number }[] };
   },
+  similar: (gameId: number, ply: number) => call<{ similar: SimilarMistake[] }>(`/api/mistakes/${gameId}/${ply}/similar`),
+  watchlist: () => call<{ items: WatchItem[] }>("/api/watchlist"),
+  follow: (playerId: number, timeClass: string) =>
+    call<{ following: boolean }>("/api/watchlist", { method: "POST", body: JSON.stringify({ playerId, timeClass }) }),
+  unfollow: (playerId: number) => call<{ following: boolean }>(`/api/watchlist/${playerId}`, { method: "DELETE" }),
+  markRead: (playerId: number) =>
+    call<{ ok: boolean }>("/api/notifications/read", { method: "POST", body: JSON.stringify({ playerId }) }),
   me: () => call<{ user: { id: number; username: string } | null }>("/api/me"),
   logout: () => call<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
 };

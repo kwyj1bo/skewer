@@ -188,7 +188,7 @@ type Report struct {
 	Priorities    []Priority     `json:"priorities"`
 	Avoid         []Priority     `json:"avoid"`
 	Insights      []string       `json:"insights"`
-	Patterns      []any          `json:"patterns"` // filled by the ML worker
+	Patterns      any            `json:"patterns"` // null until the ML worker (ml.patterns) fills it in
 }
 
 // Result is the report plus the judged moves to store.
@@ -241,7 +241,7 @@ func EndingKind(term string) string {
 
 // Build computes the report.
 func Build(in Input) Result {
-	rep := Report{Version: 1, GeneratedAt: in.Now, Player: in.Player, TimeClass: in.TimeClass, Endings: map[string]int{}, Patterns: []any{}}
+	rep := Report{Version: 1, GeneratedAt: in.Now, Player: in.Player, TimeClass: in.TimeClass, Endings: map[string]int{}}
 	pid := in.Player.ID
 	phases := map[string]*PhaseStats{}
 	for _, ph := range []chessx.Phase{chessx.PhaseOpening, chessx.PhaseMiddlegame, chessx.PhaseEndgame} {

@@ -40,5 +40,26 @@ services:
     depends_on:
       db: { condition: service_healthy }
 
+  ml-worker:
+    build: ./ml
+    environment:
+      DATABASE_URL: postgres://skewer:skewer@db:5432/skewer
+    depends_on:
+      db: { condition: service_healthy }
+
+  assistant:
+    build: ./assistant
+    ports: ["127.0.0.1:8090:8090"]
+    environment:
+      DATABASE_URL: postgres://skewer:skewer@db:5432/skewer
+      SKEWER_API_URL: http://api:8080
+      # Set ANTHROPIC_API_KEY in your shell to use Claude; without it a deterministic fake model answers.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./frontend/public/models:/models:ro
+    depends_on:
+      db: { condition: service_healthy }
+      api: { condition: service_started }
+
 volumes:
   pgdata:

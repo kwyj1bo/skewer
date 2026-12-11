@@ -2,7 +2,7 @@ import PlayBoard from "@/components/board/play-board";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-type Props = { searchParams: Promise<{ fen?: string; player?: string; name?: string; color?: string; tc?: string }> };
+type Props = { searchParams: Promise<{ fen?: string; player?: string; name?: string; color?: string; tc?: string; scout?: string }> };
 
 export default async function BoardPage({ searchParams }: Props) {
   const q = await searchParams;
@@ -22,7 +22,7 @@ export default async function BoardPage({ searchParams }: Props) {
           : "Move pieces for both sides. Stockfish runs on the server."}
       </p>
       <PlayBoard initialFen={q.fen ?? START} orientation={opponent ? (color === "white" ? "black" : "white") : "white"}
-        opponent={opponent} startInPlayMode={!!opponent} />
+        opponent={opponent} startInPlayMode={!!opponent} assistant={{ scoutId: q.scout }} />
     </main>
   );
 }

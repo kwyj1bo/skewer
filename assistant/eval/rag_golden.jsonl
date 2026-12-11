@@ -1,0 +1,30 @@
+{"query": "What are the main ideas of the Sicilian Defense?", "boardMoves": null, "target": "e4 c5"}
+{"query": "Explain the French Defense pawn structure", "boardMoves": null, "target": "e4 e6"}
+{"query": "What is the Caro-Kann about?", "boardMoves": null, "target": "e4 c6"}
+{"query": "Ideas behind the Scandinavian Defense", "boardMoves": null, "target": "e4 d5"}
+{"query": "What does Black aim for in the Pirc Defence?", "boardMoves": null, "target": "e4 d6"}
+{"query": "Alekhine's Defence: why does Black invite the pawns forward?", "boardMoves": null, "target": "e4 Nf6"}
+{"query": "Queen's Gambit main ideas", "boardMoves": null, "target": "d4 d5 c4"}
+{"query": "Is the Queen's Gambit a real gambit?", "boardMoves": null, "target": "d4 d5 c4"}
+{"query": "King's Indian Defence plans", "boardMoves": null, "target": "d4 Nf6 c4 g6"}
+{"query": "What is the English Opening?", "boardMoves": null, "target": "c4"}
+{"query": "Reti opening ideas with Nf3", "boardMoves": null, "target": "Nf3"}
+{"query": "What is the King's Gambit?", "boardMoves": null, "target": "e4 e5 f4"}
+{"query": "Italian Game: what is White aiming for with Bc4?", "boardMoves": null, "target": "e4 e5 Nf3 Nc6 Bc4"}
+{"query": "Ruy Lopez ideas, the Spanish opening", "boardMoves": null, "target": "e4 e5 Nf3 Nc6 Bb5"}
+{"query": "Petrov's Defence, the Russian game", "boardMoves": null, "target": "e4 e5 Nf3 Nf6"}
+{"query": "Dutch Defence with f5", "boardMoves": null, "target": "d4 f5"}
+{"query": "Scotch Game ideas", "boardMoves": null, "target": "e4 e5 Nf3 Nc6 d4"}
+{"query": "Two Knights Defense", "boardMoves": null, "target": "e4 e5 Nf3 Nc6 Bc4 Nf6"}
+{"query": "Bird's Opening 1.f4", "boardMoves": null, "target": "f4"}
+{"query": "Vienna Game", "boardMoves": null, "target": "e4 e5 Nc3"}
+{"query": "What are the typical plans here?", "boardMoves": ["e4", "c5"], "target": "e4 c5"}
+{"query": "What should I know about this position?", "boardMoves": ["e4", "e6"], "target": "e4 e6"}
+{"query": "What are the ideas for both sides?", "boardMoves": ["e4", "c6"], "target": "e4 c6"}
+{"query": "Explain this opening", "boardMoves": ["d4", "d5", "c4"], "target": "d4 d5 c4"}
+{"query": "What is the theory here?", "boardMoves": ["e4", "e5", "f4"], "target": "e4 e5 f4"}
+{"query": "What is Black's idea?", "boardMoves": ["e4", "Nf6"], "target": "e4 Nf6"}
+{"query": "How should White continue?", "boardMoves": ["e4", "e5", "Nf3", "Nc6", "Bc4"], "target": "e4 e5 Nf3 Nc6 Bc4"}
+{"query": "What's the point of this move?", "boardMoves": ["d4", "f5"], "target": "d4 f5"}
+{"query": "Main lines from here?", "boardMoves": ["c4"], "target": "c4"}
+{"query": "Plans?", "boardMoves": ["e4", "d5"], "target": "e4 d5"}

@@ -57,7 +57,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/scouts/{id}/events", s.handleScoutEvents)
 	mux.HandleFunc("GET /api/players/{platform}/{username}", s.handleGetPlayer)
 	mux.HandleFunc("GET /api/players/{id}/moves", s.handlePlayerMoves)
+	mux.HandleFunc("GET /api/players/{id}/bot", s.handleGetBot)
+	mux.HandleFunc("POST /api/players/{id}/bot", s.handleTrainBot)
+	mux.HandleFunc("GET /api/bots/{id}", s.handleBotModel)
 	mux.HandleFunc("GET /api/positions/{hash}", s.handleGetPosition)
+	mux.HandleFunc("GET /api/mistakes/{game}/{ply}/similar", s.handleSimilarMistakes)
 	mux.HandleFunc("POST /api/analyse", s.handleAnalyse)
 	mux.HandleFunc("POST /api/uploads", s.handleUpload)
 
@@ -65,6 +69,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/auth/lichess/callback", s.handleCallback)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/me", s.handleMe)
+	mux.HandleFunc("GET /api/watchlist", s.handleWatchlist)
+	mux.HandleFunc("POST /api/watchlist", s.handleWatch)
+	mux.HandleFunc("DELETE /api/watchlist/{player}", s.handleUnwatch)
+	mux.HandleFunc("POST /api/notifications/read", s.handleReadNotifications)
 
 	var h http.Handler = mux
 	h = s.withRateLimit(h)

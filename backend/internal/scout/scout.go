@@ -36,6 +36,8 @@ const (
 	// KindPatterns is handled by the Python ML worker; it adds mistake
 	// clusters to a finished report.
 	KindPatterns = "ml.patterns"
+	// KindWatchDiff tells followers of the player what changed (package watch).
+	KindWatchDiff = "watch.diff"
 )
 
 type Payload struct {
@@ -314,8 +316,20 @@ func (s *Service) handleAnalyse(ctx context.Context, job queue.Job) error {
 		}
 		// Pattern clustering runs in the Python worker when it is deployed;
 		// the report is complete without it.
-		_, err := queue.Enqueue(ctx, tx, KindPatterns, Payload{ScoutID: sc.ID}, queue.Options{Priority: 120, DedupeKey: KindPatterns + ":" + sc.ID, MaxAttempts: 3})
-		return err
+		if _, err := queue.Enqueue(ctx, tx, KindPatterns, Payload{ScoutID: sc.ID}, queue.Options{Priority: 120, DedupeKey: KindPatterns + ":" + sc.ID, MaxAttempts: 3}); err != nil {
+			return err
+		}
+		// Followers hear about the change in the same transaction that
+		// finishes the scout: no event is lost between the two writes.
+		var watched bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM watchlist WHERE player_id = $1)`, player.ID).Scan(&watched); err != nil {
+			return err
+		}
+		if watched {
+			_, err := queue.Enqueue(ctx, tx, KindWatchDiff, Payload{ScoutID: sc.ID}, queue.Options{Priority: 150, DedupeKey: KindWatchDiff + ":" + sc.ID, MaxAttempts: 5})
+			return err
+		}
+		return nil
 	})
 }
 

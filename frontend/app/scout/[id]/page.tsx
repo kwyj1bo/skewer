@@ -59,7 +59,7 @@ export default function ScoutPage({ params }: { params: Promise<{ id: string }> 
       </Centered>
     );
   }
-  return <ReportView report={scout.report} />;
+  return <ReportView report={scout.report} scoutId={scout.id} />;
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
