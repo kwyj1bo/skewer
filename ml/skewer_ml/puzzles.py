@@ -210,7 +210,47 @@ def load_theme_model(path: str) -> ThemeNet:
     ck = torch.load(path, map_location="cpu", weights_only=False)
     m = ThemeNet(PolicyValueNet(ModelConfig(**ck["base_config"])))
     m.load_state_dict(ck["state_dict"])
+    # Per-theme decision thresholds (see calibrate); 0.5 for an uncalibrated model.
+    m.thresholds = np.array(ck.get("thresholds") or [0.5] * len(THEMES), dtype=np.float32)
     return m.eval()
+
+
+def f1_thresholds(probs: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """For each theme, the threshold with the best F1 on labelled puzzles.
+
+    Training with pos_weight raises every probability (rare themes are up-weighted
+    up to 20x), so 0.5 marks far too many positions. F1 balances the two errors."""
+    grid = np.linspace(0.05, 0.95, 91)
+    best_t, best_f = np.full(probs.shape[1], 0.5, dtype=np.float32), np.zeros(probs.shape[1], dtype=np.float32)
+    for i in range(probs.shape[1]):
+        pos = y[:, i] > 0
+        if pos.sum() < 10:
+            continue
+        for t in grid:
+            pred = probs[:, i] >= t
+            tp = float((pred & pos).sum())
+            f = 2 * tp / max(float(pred.sum() + pos.sum()), 1.0)
+            if f > best_f[i]:
+                best_f[i], best_t[i] = f, t
+    return best_t, best_f
+
+
+def calibrate(model_path: str, data_path: str, n: int = 20000) -> dict:
+    """Fits per-theme thresholds on the held-out split and stores them in the checkpoint."""
+    model = load_theme_model(model_path)
+    bbs, cast, ep, y, split = load_puzzles(data_path)
+    te = np.nonzero(split == 1)[0][:n]
+    dev = device()
+    probs, _ = predict(model.to(dev), bbs[te], cast[te], ep[te], dev)
+    t, f = f1_thresholds(probs, y[te])
+    ck = torch.load(model_path, map_location="cpu", weights_only=False)
+    ck["thresholds"] = [round(float(v), 2) for v in t]
+    torch.save(ck, model_path)
+    at_half = float((probs >= 0.5).mean())
+    at_cal = float((probs >= t).mean())
+    return {"thresholds": dict(zip(THEMES, ck["thresholds"])), "f1": dict(zip(THEMES, [round(float(v), 3) for v in f])),
+            "macro_f1": round(float(f.mean()), 3), "flag_rate_at_0.5": round(at_half, 4), "flag_rate_calibrated": round(at_cal, 4),
+            "label_rate": round(float((y[te] > 0).mean()), 4), "puzzles": len(te)}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -228,9 +268,14 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--lr", type=float, default=2e-3)
     t.add_argument("--freeze-blocks", type=int, default=2)
     t.add_argument("--seed", type=int, default=7)
+    c = sub.add_parser("calibrate")
+    c.add_argument("--model", default="models/themes-v1.pt")
+    c.add_argument("--data", default="data/puzzles.parquet")
     a = ap.parse_args(argv)
     if a.cmd == "etl":
         etl(a.out, a.limit)
+    elif a.cmd == "calibrate":
+        print(json.dumps(calibrate(a.model, a.data), indent=2))
     else:
         m = train(a.base, a.data, a.out, a.epochs, a.batch, a.lr, a.freeze_blocks, a.seed)
         print(json.dumps({k: v for k, v in m.items() if k not in ("per_theme_ap", "prevalence")}, indent=2))

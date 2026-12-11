@@ -20,7 +20,8 @@ from collections import Counter
 import chess
 import numpy as np
 import psycopg
-from sklearn.cluster import HDBSCAN
+from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
 
 from .encoding import encode_board
 from .jobs import Job, Permanent
@@ -28,7 +29,7 @@ from .puzzles import THEMES, load_theme_model, predict
 
 log = logging.getLogger("skewer.patterns")
 
-THRESHOLD = 0.5  # a theme counts for a mistake when its probability is at least this
+THRESHOLD = 0.5  # fallback when the model has no calibrated per-theme thresholds (puzzles.calibrate)
 LABELS = {
     "fork": "forks", "pin": "pins", "skewer": "skewers", "discoveredAttack": "discovered attacks",
     "doubleCheck": "double checks", "hangingPiece": "hanging pieces", "trappedPiece": "trapped pieces",
@@ -72,17 +73,18 @@ REF_MIN_MISTAKES = 300  # reference rates need this many mistakes ...
 REF_MIN_PLAYERS = 5  # ... from at least this many other players
 
 
-def reference_rates(conn: psycopg.Connection, player_id: int) -> dict[str, float]:
+def reference_rates(conn: psycopg.Connection, player_id: int, thresholds: np.ndarray | None = None) -> dict[str, float]:
     """Share of mistakes in which each theme was missed, over every other scouted player.
 
     The theme model learned on puzzles, and real mistake positions are not puzzles: it
     flags some themes (trapped pieces, for one) far more often than puzzles contain them.
     So a player's rates are compared with other players' rates from the same model,
     never with puzzle prevalence. Empty until there is enough data."""
-    cols = ", ".join(f"sum((coalesce((missed->>'{t}')::float, 0) >= %(th)s)::int)" for t in THEMES)
+    th = thresholds if thresholds is not None else np.full(len(THEMES), THRESHOLD)
+    cols = ", ".join(f"sum((coalesce((missed->>'{t}')::float, 0) >= %(th{i})s)::int)" for i, t in enumerate(THEMES))
+    params = {"p": player_id, **{f"th{i}": float(v) for i, v in enumerate(th)}}
     row = conn.execute(
-        f"SELECT count(*), count(DISTINCT player_id), {cols} FROM mistake_embeddings WHERE player_id <> %(p)s",
-        {"p": player_id, "th": THRESHOLD},
+        f"SELECT count(*), count(DISTINCT player_id), {cols} FROM mistake_embeddings WHERE player_id <> %(p)s", params,
     ).fetchone()
     n, players = row[0], row[1]
     if n < REF_MIN_MISTAKES or players < REF_MIN_PLAYERS:
@@ -91,18 +93,19 @@ def reference_rates(conn: psycopg.Connection, player_id: int) -> dict[str, float
 
 
 def summarise(mistakes: list[dict], missed: np.ndarray, allowed: np.ndarray, clusters: np.ndarray,
-              base_rates: dict[str, float] | None = None) -> dict:
+              base_rates: dict[str, float] | None = None, thresholds: np.ndarray | None = None) -> dict:
     """Theme counts per mistake. With base_rates (see reference_rates), each theme also gets
     a lift: its share among this player's mistakes divided by its share among other players'
     mistakes. Forks are the most common theme for almost everyone, so the lift names what
     stands out for this player."""
     n = len(mistakes)
     base_rates = base_rates or {}
+    th = thresholds if thresholds is not None else np.full(len(THEMES), THRESHOLD, dtype=np.float32)
 
     def theme_table(probs: np.ndarray) -> list[dict]:
         out = []
         for i, t in enumerate(THEMES):
-            hit = np.nonzero(probs[:, i] >= THRESHOLD)[0]
+            hit = np.nonzero(probs[:, i] >= th[i])[0]
             if len(hit) < 2:
                 continue
             ex = sorted(hit, key=lambda k: -probs[k, i])[:3]
@@ -118,11 +121,11 @@ def summarise(mistakes: list[dict], missed: np.ndarray, allowed: np.ndarray, clu
         idx = np.nonzero(clusters == c)[0]
         themes = Counter()
         for k in idx:
-            for i in np.nonzero(missed[k] >= THRESHOLD)[0]:
+            for i in np.nonzero(missed[k] >= th)[0]:
                 themes[THEMES[i]] += 1
         phases = Counter(mistakes[k]["phase"] for k in idx)
         groups.append({
-            "size": len(idx), "themes": [t for t, _ in themes.most_common(3)], "phase": phases.most_common(1)[0][0],
+            "size": len(idx), "themes": [LABELS.get(t, t) for t, _ in themes.most_common(3)], "phase": phases.most_common(1)[0][0],
             "examples": [{"gameId": mistakes[k]["game_id"], "ply": mistakes[k]["ply"]} for k in idx[:3]],
         })
     groups.sort(key=lambda g: -g["size"])
@@ -137,7 +140,7 @@ def summarise(mistakes: list[dict], missed: np.ndarray, allowed: np.ndarray, clu
         headline.append(f"Misses {standout['label']} {standout['lift']:.1f}x as often as other players "
                         f"({standout['count']} of {n} mistakes).")
     return {"mistakes": n, "missed": missed_t, "allowed": allowed_t, "clusters": groups[:6], "headline": headline,
-            "threshold": THRESHOLD}
+            "calibrated": thresholds is not None}
 
 
 def standout_theme(table: list[dict], n: int) -> dict | None:
@@ -145,6 +148,25 @@ def standout_theme(table: list[dict], n: int) -> dict | None:
     Needs at least 3 mistakes and 5% of them, so one odd game does not make a headline."""
     cands = [r for r in table[1:] if r.get("lift", 0) >= 1.5 and r["count"] >= max(3, 0.05 * n)]
     return max(cands, key=lambda r: r["lift"]) if cands else None
+
+
+def cluster(emb: np.ndarray, ks: range = range(3, 9), seed: int = 0) -> tuple[np.ndarray, float | None]:
+    """Groups mistakes whose positions look alike: KMeans on the unit embeddings, k picked by cosine silhouette.
+
+    HDBSCAN was tried first: on real players' mistakes it put ~70% of points in one blob
+    (the embedding has no dense, separated regions), so it named nothing useful. The
+    silhouette (~0.2 on real data) is returned so the report can say how weak the grouping is."""
+    if len(emb) < 20:
+        return np.full(len(emb), -1), None
+    best, best_s = None, -1.0
+    for k in ks:
+        if k >= len(emb) // 5:
+            break
+        lab = KMeans(k, n_init=10, random_state=seed).fit_predict(emb)
+        sc = float(silhouette_score(emb, lab, metric="cosine"))
+        if sc > best_s:
+            best, best_s = lab, sc
+    return (best, round(best_s, 3)) if best is not None else (np.full(len(emb), -1), None)
 
 
 def run_patterns(conn: psycopg.Connection, model, model_name: str, scout_id: str) -> dict:
@@ -160,13 +182,14 @@ def run_patterns(conn: psycopg.Connection, model, model_name: str, scout_id: str
             befores.append(pair[0])
             afters.append(pair[1])
     if len(mistakes) < 3:
-        summary = {"mistakes": len(mistakes), "missed": [], "allowed": [], "clusters": [], "headline": [], "threshold": THRESHOLD}
+        summary = {"mistakes": len(mistakes), "missed": [], "allowed": [], "clusters": [], "headline": [], "calibrated": False}
     else:
         missed, emb = predict(model, *arrays(befores), dev="cpu")
         allowed, _ = predict(model, *arrays(afters), dev="cpu")
-        clusters = (HDBSCAN(min_cluster_size=max(3, len(mistakes) // 25), metric="euclidean").fit_predict(emb)
-                    if len(mistakes) >= 10 else np.full(len(mistakes), -1))
-        summary = summarise(mistakes, missed, allowed, clusters, reference_rates(conn, player_id))
+        clusters, silhouette = cluster(emb)
+        th = getattr(model, "thresholds", None)
+        summary = summarise(mistakes, missed, allowed, clusters, reference_rates(conn, player_id, th), th)
+        summary["silhouette"] = silhouette
         with conn.cursor() as cur:
             cur.executemany(
                 """INSERT INTO mistake_embeddings (game_id, ply, player_id, embedding, missed, allowed, cluster, model)
