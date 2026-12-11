@@ -58,7 +58,7 @@ flowchart LR
 3. **Engine.** Positions with no cached eval go to the batch Stockfish pool. Results go into `evals` (cache-aside), keyed by position hash.
 4. **Mistakes.** A move is an inaccuracy, mistake or blunder when the mover's winning chance drops by 0.1, 0.2 or 0.3 (Lichess's thresholds). Accuracy uses Lichess's published formula.
 5. **Report.** Openings are named by Skewer from the lichess-org/chess-openings positions, so Lichess, Chess.com and uploaded games use one naming scheme and transpositions match. Prep priorities are ranked by how often a line occurs times how badly the player scores, with a Wilson interval as the confidence label. The report is stored as a JSON snapshot on the scout row.
-6. **Patterns.** The ML worker labels each mistake with tactical themes, stores a 64-dimension embedding in pgvector (HNSW, cosine), clusters the mistakes with HDBSCAN and writes the result into the report.
+6. **Patterns.** The ML worker labels each mistake with tactical themes, stores a 64-dimension embedding in pgvector (HNSW, cosine), groups the mistakes with KMeans (k chosen by silhouette; HDBSCAN found no usable structure on real data) and writes the result into the report. Theme decisions use per-theme thresholds calibrated on held-out puzzles.
 
 Each step reports progress with `pg_notify`. The API listens and sends Server-Sent Events to the browser, so the report fills in while the games are analysed.
 
