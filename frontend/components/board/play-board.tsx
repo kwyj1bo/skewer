@@ -6,6 +6,7 @@ import { Chessboard, type Arrow } from "react-chessboard";
 import { api } from "@/lib/api";
 import AssistantPanel from "@/components/assistant/assistant-panel";
 import { formatEval, fullFen, playUci, sampleBook, sideToMove, whiteShare } from "@/lib/chess";
+import { phaseOf, pickHumanMove, type Phase } from "@/lib/bot/guard";
 import { predict, sample, type Prediction } from "@/lib/bot/model";
 import type { BotInfo, BookMove, EngineLine } from "@/lib/types";
 
@@ -111,9 +112,16 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
     if (!opponent) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
-    const load = () => api.bot(opponent.playerId, opponent.timeClass).then((b) => {
+    let started = false;
+    const load = (): Promise<void> => api.bot(opponent.playerId, opponent.timeClass).then((b) => {
       if (!live) return;
       setBotInfo(b);
+      if (!b.bot && !b.job && !started) {
+        // Nobody has trained this player's bot yet: start now, so the next game plays like them.
+        started = true;
+        void api.trainBot(opponent.playerId, opponent.timeClass).then(load).catch(() => {});
+        return;
+      }
       if (b.job && (b.job.status === "queued" || b.job.status === "running")) timer = setTimeout(load, 5000);
     }).catch(() => {});
     void load();
@@ -147,6 +155,15 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
         if (modelUrl) {
           try {
             const pred = await predict(modelUrl, game);
+            const rates = botInfo?.errorRates;
+            if (rates) {
+              const guarded = await guardedMove(fen, game, pred, rates, temperature);
+              if (guarded) {
+                push(guarded.uci, guarded.by);
+                setStatus(guarded.describe(opponent.username, modelLabel));
+                return;
+              }
+            }
             const pickBot = sample(pred.moves, temperature, 8);
             await new Promise((r) => setTimeout(r, 250));
             push(uciOf(pickBot.move), "bot");
@@ -169,7 +186,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
       }
     };
     void go();
-  }, [mode, opponent, atEnd, gameOver, turn, book, fen, push, modelUrl, game, temperature, modelLabel]);
+  }, [mode, opponent, atEnd, gameOver, turn, book, fen, push, modelUrl, game, temperature, modelLabel, botInfo]);
 
   const canMove = (color: "white" | "black") => {
     if (mode === "analyse") return true;
@@ -475,7 +492,8 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
       <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">{name}&apos;s bot</h3>
       {info.bot && m ? (
         info.bot.personal ? (
-          <p>Trained on {m.games} of their games. It predicts {pct(m.tuned.top1)} of their moves in games it never saw (the {info.bot.baseModel.replace("base-", "")}-level model: {pct(m.base.top1)}).</p>
+          <p>Trained on {m.games} of their games. It predicts {pct(m.tuned.top1)} of their moves in games it never saw (the {info.bot.baseModel.replace("base-", "")}-level model: {pct(m.base.top1)}).
+            {info.errorRates && <> It makes a mistake about as often as they do: {phaseRates(info.errorRates)}.</>}</p>
         ) : (
           <p>Fine-tuning on {m.games} games did not beat the {info.bot.baseModel.replace("base-", "")}-level model ({pct(m.tuned.top1)} vs {pct(m.base.top1)}), so that model plays for them. More games usually help.</p>
         )
@@ -483,7 +501,9 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
         <p>No personal bot yet. Out of their games, a model of {info.baseModel.replace("base-", "")}-level players answers.</p>
       )}
       {busy ? (
-        <p className="mt-2 text-[#1dd5a0]">Training a bot on their games… ({info.job!.status})</p>
+        <p className="mt-2 text-[#1dd5a0]">
+          {info.job!.kind === "bot.fetch" ? "Downloading their games to train on…" : "Training a bot on their moves…"} ({info.job!.status})
+        </p>
       ) : (
         <>
           {info.job?.status === "dead" && info.job.error && <p className="mt-2 text-xs text-[#ffb4b4]">Last training failed: {info.job.error.replace(/^\w+: /, "")}</p>}
@@ -498,10 +518,59 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
+const phaseRates = (r: Partial<Record<Phase, number>>) =>
+  (["opening", "middlegame", "endgame"] as const).filter((p) => r[p] !== undefined).map((p) => `${pct(r[p]!)} of ${p} moves`).join(", ");
+
 function describeEnd(g: Chess): string {
   if (g.isCheckmate()) return `Checkmate. ${g.turn() === "w" ? "Black" : "White"} wins.`;
   if (g.isStalemate()) return "Stalemate.";
   if (g.isThreefoldRepetition()) return "Draw by repetition.";
   if (g.isInsufficientMaterial()) return "Draw: insufficient material.";
   return "Draw.";
+}
+
+type Guarded = { uci: string; by: Node["by"]; describe: (name: string, model: string) => string };
+
+/**
+ * The bot's move with the player's own error rate: their likely moves are
+ * checked by Stockfish, and a mistake is played only about as often as the
+ * player makes one in this phase (see lib/bot/guard.ts). Null if the engine
+ * is unavailable, so the caller falls back to plain sampling.
+ */
+async function guardedMove(fen: string, game: Chess, pred: Prediction, rates: Partial<Record<Phase, number>>, temperature: number): Promise<Guarded | null> {
+  const moverWhite = game.turn() === "w";
+  const share = (cp: number, mate?: number | null) => { const s = whiteShare(cp, mate); return moverWhite ? s : 1 - s; };
+  const analysis = await api.analyse(fen, 5, 400);
+  const top = analysis.lines[0];
+  if (!top) return null;
+  const best = share(top.cp, top.mate);
+  const known = new Map(analysis.lines.map((l) => [l.move, share(l.cp, l.mate)]));
+  const likely = pred.moves.filter((m) => m.p >= 0.02).slice(0, 6);
+  const cands = await Promise.all(likely.map(async (m) => {
+    const uci = uciOf(m.move);
+    let s = known.get(uci);
+    if (s === undefined) {
+      const after = new Chess(fen);
+      playUci(after, uci);
+      if (after.isCheckmate()) s = 1;
+      else if (after.isDraw()) s = 0.5;
+      else {
+        const r = await api.analyse(after.fen(), 1, 250);
+        s = r.lines[0] ? share(r.lines[0].cp, r.lines[0].mate) : 0.5;
+      }
+    }
+    return { uci, san: m.move.san, p: m.p, loss: Math.max(0, best - s) };
+  }));
+  const phase = phaseOf(game);
+  const rate = rates[phase] ?? 0.1;
+  const pick = pickHumanMove(cands, rate, temperature);
+  if (!pick.move) {
+    return { uci: top.move, by: "engine", describe: (name) => `None of ${name}'s likely moves hold here, so the engine answered ${top.san}.` };
+  }
+  const mv = pick.move;
+  if (pick.kind === "mistake") {
+    return { uci: mv.uci, by: "bot", describe: (name, model) =>
+      `${model} played ${mv.san}, a mistake. ${name} makes one in about ${Math.round(rate * 100)}% of ${phase} moves.` };
+  }
+  return { uci: mv.uci, by: "bot", describe: (_name, model) => `${model} played ${mv.san} (${Math.round(mv.p * 100)}% likely for them).` };
 }

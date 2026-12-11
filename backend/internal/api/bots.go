@@ -9,6 +9,7 @@ import (
 
 	"github.com/kwyj1bo/skewer/backend/internal/metrics"
 	"github.com/kwyj1bo/skewer/backend/internal/queue"
+	"github.com/kwyj1bo/skewer/backend/internal/scout"
 	"github.com/kwyj1bo/skewer/backend/internal/store"
 )
 
@@ -71,6 +72,9 @@ func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
 	if j, err := s.store.LatestBotJob(r.Context(), p.ID); err == nil {
 		out["job"] = j
 	}
+	if rates, err := s.store.PhaseErrorRates(r.Context(), p.ID, r.URL.Query().Get("timeClass")); err == nil && len(rates) > 0 {
+		out["errorRates"] = rates
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -87,8 +91,9 @@ func (s *Server) handleTrainBot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many requests. Please wait a few minutes.")
 		return
 	}
-	id, err := queue.Enqueue(r.Context(), s.store.Pool, KindBot, map[string]any{"playerId": p.ID, "timeClass": r.URL.Query().Get("timeClass")},
-		queue.Options{Priority: 60, DedupeKey: fmt.Sprintf("%s:%d", KindBot, p.ID), MaxAttempts: 2})
+	// Download their games first (bot.fetch), which then queues training (ml.bot).
+	id, err := queue.Enqueue(r.Context(), s.store.Pool, scout.KindBotFetch, scout.BotPayload{PlayerID: p.ID, TimeClass: r.URL.Query().Get("timeClass")},
+		queue.Options{Priority: 60, DedupeKey: fmt.Sprintf("%s:%d", scout.KindBotFetch, p.ID), MaxAttempts: 3})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Could not queue training.")
 		return

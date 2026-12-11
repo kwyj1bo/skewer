@@ -77,15 +77,17 @@ class PlayerData:
     games: int
 
 
-def load_player(conn: psycopg.Connection, player_id: int) -> PlayerData:
+def load_player(conn: psycopg.Connection, player_id: int, time_class: str | None = None) -> PlayerData:
+    """Every move the player made, optionally only in games of one time class
+    (bullet habits differ from blitz ones, so a blitz bot trains on blitz)."""
     rows = conn.execute(
         """SELECT gm.game_id, gm.ply, p.fen, gm.move_uci, g.result, gm.white_moved, gm.clock_cs
            FROM game_moves gm
            JOIN positions p ON p.hash = gm.hash_before
            JOIN games g ON g.id = gm.game_id
-           WHERE gm.mover_id = %s
+           WHERE gm.mover_id = %s AND (%s::text IS NULL OR g.time_class = %s)
            ORDER BY gm.game_id, gm.ply""",
-        (player_id,),
+        (player_id, time_class, time_class),
     ).fetchall()
     bbs, cast, ep, mv, wdl, ply, game = [], [], [], [], [], [], []
     for game_id, p, fen, uci, result, white_moved, clock in rows:
@@ -226,9 +228,11 @@ def handle_bot(dsn: str, models_dir: str) -> callable:
             if row is None:
                 raise Permanent(f"player {player_id} not found")
             platform, username, ratings = row
-            data = load_player(conn, player_id)
+            data = load_player(conn, player_id, job.payload.get("timeClass") or None)
             if len(data.pos) < MIN_POSITIONS:
-                raise Permanent(f"only {len(data.pos)} usable moves for {username}; scout at least 100 games first")
+                tc = job.payload.get("timeClass") or "all"
+                raise Permanent(f"only {len(data.pos)} usable moves for {username} in {tc} games; "
+                                f"a personal bot needs at least {MIN_POSITIONS} (about 20 games)")
             band = band_for(lichess_equivalent(platform, ratings or {}, job.payload.get("timeClass")))
             base_name = f"base-{band}"
             base = load_model(os.path.join(models_dir, f"{base_name}.pt"))

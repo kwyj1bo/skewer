@@ -18,7 +18,7 @@ export default async function BoardPage({ searchParams }: Props) {
       </h1>
       <p className="mb-6 text-sm text-[#8fb3aa]">
         {opponent
-          ? `They have ${color}. Choose "Play" and they answer with moves from their real games, weighted by how often they chose each one. When you leave their games, the engine takes over.`
+          ? `They have ${color}. Choose "Play" and they answer with moves from their real games, weighted by how often they chose each one. After that, a bot trained on their games plays, making mistakes about as often as they do in each phase.`
           : "Move pieces for both sides. Stockfish runs on the server."}
       </p>
       <PlayBoard initialFen={q.fen ?? START} orientation={opponent ? (color === "white" ? "black" : "white") : "white"}

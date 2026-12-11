@@ -51,12 +51,15 @@ type Service struct {
 	Depth    int
 	Log      *slog.Logger
 	Now      func() time.Time
+	// BotGames is how many games bot.fetch downloads before training a bot.
+	BotGames int
 }
 
 func (s *Service) Handlers() map[string]queue.Handler {
 	return map[string]queue.Handler{
-		KindFetch:   s.handleFetch,
-		KindAnalyse: s.handleAnalyse,
+		KindFetch:    s.handleFetch,
+		KindAnalyse:  s.handleAnalyse,
+		KindBotFetch: s.handleBotFetch,
 	}
 }
 

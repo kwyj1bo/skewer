@@ -91,8 +91,13 @@ The base model for the player's rating band is copied, the stem and first 3 bloc
 | Player (real, public) | Games | Train / held-out moves | Base model | Held-out top-1 base → tuned | NLL base → tuned | Temperature | Train time |
 |---|---|---|---|---|---|---|---|
 | hikaru, Chess.com blitz | 300 | 10,936 / 2,165 | base-1900 | 33.1% → 33.7% | 2.262 → 2.239 | 1.2 | 52 s |
+| M4rpheus, Chess.com blitz | 1,996 | 45,864 / 7,328 | base-1500 | 43.9% → 47.1% | 1.977 → 1.827 | 1.1 | 126 s |
 
-The gain is small for this player. Hikaru is rated about 3,400, far above the highest band, so 300 games move a 1900-band network only a little. Players inside a band are the intended use. These style numbers are measured on one player only; treat them as a demonstration, not a benchmark.
+"Train" first downloads up to 2,000 of the player's games in that time class (`bot.fetch`, about 40 s for 2,000 Chess.com games; no engine analysis is needed because only their moves are used), then queues `ml.bot`. Top-3 for M4rpheus went from 67.1% to 70.7%.
+
+**Playing strength.** The network does no search, so sampling from it alone blunders far more often than the player. In play, the browser checks the bot's likely moves (up to 6) with Stockfish and plays a mistake (a move that loses 20%+ winning chances) only with the player's own measured error rate for that phase, from their scout (M4rpheus blitz: 6.8% of opening moves, 19.7% middlegame, 11.1% endgame). Otherwise it plays one of their likely sound moves, chosen by the bot's probabilities (`frontend/lib/bot/guard.ts`).
+
+The gain is small for hikaru. Hikaru is rated about 3,400, far above the highest band, so 300 games move a 1900-band network only a little. Players inside a band are the intended use. These style numbers are measured on one player only; treat them as a demonstration, not a benchmark.
 
 ## 5. Mistake patterns (tactical themes)
 

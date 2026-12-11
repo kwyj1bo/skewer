@@ -75,6 +75,7 @@ func run(log *slog.Logger) error {
 		Engines:  engines,
 		Depth:    cfg.AnalysisDepth,
 		Log:      log,
+		BotGames: cfg.BotTrainGames,
 	}
 	watcher := &watch.Service{Pool: pool, Log: log, Hour: cfg.WatchlistHourUTC}
 	handlers := svc.Handlers()
