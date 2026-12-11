@@ -2,17 +2,29 @@
 
 Skewer helps you prepare for a chess opponent. Give it a Lichess or Chess.com username, or upload PGN files. Skewer reads the player's games and builds a report: what they open with, where they score badly, what mistakes they make and which tactics they miss. Then you can practise against a bot that was trained on their moves.
 
+![Practising against a bot trained on M4rpheus's games](docs/screenshots/play.png)
+
 ## What it does
 
 - **Scout report.** Openings by colour, with scores and a confidence range. Mistakes and blunders found with Stockfish, by game phase. Prep priorities ranked by how often a line comes up and how badly the player scores in it. The report streams in while the games are analysed.
 - **Practice board.** Click any position in the report and play it out. The other side plays the opponent's own book moves from their games, then a bot.
-- **Opponent bot.** A neural network that plays like a human at a rating band. It is fine-tuned on one player's moves and runs in the browser.
+- **Opponent bot.** After every scout, Skewer downloads up to 2,000 of the player's games and fine-tunes a human-move network on their moves in the background. The practice board shows the time left. The bot runs in the browser. Stockfish checks its likely moves, and it makes mistakes about as often as the player does in each phase.
 - **Human view.** For any position, the moves a 1100, 1500 or 1900 player is likely to play, next to Stockfish's best move.
 - **Mistake patterns.** A network trained on 600,000 Lichess puzzles names the tactic behind each mistake (fork, pin, back-rank mate). Similar mistakes are grouped together.
 - **Assistant.** Ask questions about the position or the opponent. The language model does not play chess. It calls tools (Stockfish, the human-move network, the opponent's games, opening references, read-only SQL) and explains what they return. Every move in an answer is checked for legality.
 - **Match prep.** An agent writes a preparation document. You approve the plan first, then sections are written in parallel and checked.
 - **Watchlist.** Sign in with Lichess and follow players. They are re-scouted once a day, and you see what changed.
 - **MCP server.** The same read-only tools are available to any MCP client.
+
+## Screenshots
+
+| Scout report | Patterns in their mistakes |
+|---|---|
+| ![Scout report for M4rpheus](docs/screenshots/report.png) | ![Tactics the player missed and allowed](docs/screenshots/report-patterns.png) |
+
+| Home | Bot training in the background |
+|---|---|
+| ![Home page](docs/screenshots/home.png) | ![Bot panel with the time left](docs/screenshots/bot-training.png) |
 
 ## How it is built
 
