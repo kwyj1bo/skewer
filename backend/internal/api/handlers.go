@@ -29,6 +29,8 @@ var (
 	chessComName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{2,24}$`)
 )
 
+var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
 func validUsername(platform, u string) bool {
 	switch platform {
 	case sources.PlatformLichess:
@@ -241,7 +243,12 @@ func (s *Server) handlePlayerMoves(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad timeClass")
 		return
 	}
-	moves, err := s.store.MovesAt(r.Context(), id, chessx.HashKey(pos), tc)
+	scoutID := r.URL.Query().Get("scout")
+	if scoutID != "" && !uuidRE.MatchString(scoutID) {
+		writeError(w, http.StatusBadRequest, "bad scout id")
+		return
+	}
+	moves, err := s.store.MovesAt(r.Context(), id, chessx.HashKey(pos), tc, scoutID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Could not load moves.")
 		return

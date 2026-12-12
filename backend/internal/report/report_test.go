@@ -118,3 +118,36 @@ func TestEndingKind(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildCountsCoverage(t *testing.T) {
+	const me, opp = 1, 2
+	g := makeGame(t, 20, me, opp, "1-0", []string{"e4", "e5", "Nf3", "Nc6"}, nil)
+	evals := map[int64]chessx.Eval{}
+	// Only the first of my two moves has scores on both sides.
+	evals[g.Moves[0].HashBefore] = chessx.Eval{CP: 20}
+	evals[g.Moves[0].HashAfter] = chessx.Eval{CP: 25}
+	r := Build(Input{Player: store.Player{ID: me}, Games: []store.Game{g}, Evals: evals, Now: time.Unix(0, 0)}).Report
+	if r.PlayerMoves != 2 || r.ScoredMoves != 1 {
+		t.Fatalf("coverage = %d of %d, want 1 of 2", r.ScoredMoves, r.PlayerMoves)
+	}
+}
+
+func TestPhaseInsightNeedsSampleAndGap(t *testing.T) {
+	mk := func(mid, end int, midRate, endRate float64) []*PhaseStats {
+		return []*PhaseStats{
+			{Phase: "opening", Moves: 500, ErrorsPer100: 0.1},
+			{Phase: "middlegame", Moves: mid, ErrorsPer100: midRate},
+			{Phase: "endgame", Moves: end, ErrorsPer100: endRate},
+		}
+	}
+	if s := phaseInsight(mk(100, 400, 9, 2)); s != "" {
+		t.Fatalf("small middlegame sample should give no claim, got %q", s)
+	}
+	if s := phaseInsight(mk(400, 400, 5.2, 3.5)); s != "" {
+		t.Fatalf("a 1.49x gap should give no claim, got %q", s)
+	}
+	s := phaseInsight(mk(400, 300, 2, 6))
+	if s == "" || s[:28] != "More errors in the endgame: " {
+		t.Fatalf("got %q", s)
+	}
+}

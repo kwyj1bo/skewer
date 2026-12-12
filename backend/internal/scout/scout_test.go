@@ -115,6 +115,18 @@ func TestPipelineEndToEnd(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("patterns job not enqueued")
 	}
+	// ...and so was the deep check, and the manifest lists the report's games.
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = $1`, KindDeep).Scan(&n)
+	if n != 1 {
+		t.Fatalf("deep job not enqueued")
+	}
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM scout_games WHERE scout_id::text = $1`, sc.ID).Scan(&n)
+	if n != 3 {
+		t.Fatalf("manifest has %d games, want 3", n)
+	}
+	if rep.PlayerMoves == 0 || rep.ScoredMoves != rep.PlayerMoves {
+		t.Fatalf("coverage = %d of %d", rep.ScoredMoves, rep.PlayerMoves)
+	}
 
 	// A second scout with the same filters fetches incrementally (Since set).
 	sc2, _ := store.CreateScout(ctx, pool, player.ID, "blitz", 3, nil)

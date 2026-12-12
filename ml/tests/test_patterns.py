@@ -79,6 +79,19 @@ def test_run_patterns_writes_embeddings_and_report(dsn):
         assert conn.execute("SELECT count(*) FROM mistake_embeddings").fetchone()[0] == n
 
 
+def test_run_patterns_reads_only_the_scouts_games(dsn):
+    # A report's patterns must come from the games in its manifest, not from
+    # every game of the player stored so far (another time control, say).
+    torch.manual_seed(0)
+    model = ThemeNet(PolicyValueNet(ModelConfig(1, 8))).eval()
+    with psycopg.connect(dsn) as conn:
+        pid, sid = seed_games(conn, 8)
+        conn.execute("""INSERT INTO scout_games (scout_id, game_id)
+                        SELECT %s, id FROM games WHERE white_id = %s ORDER BY id LIMIT 3""", (sid, pid))
+        summary = run_patterns(conn, model, "test", sid)
+        assert summary["mistakes"] == 3 * 8
+
+
 def test_summarise_counts_themes():
     mistakes = [{"game_id": 1, "ply": i, "phase": "middlegame"} for i in range(4)]
     missed = np.zeros((4, len(THEMES)))

@@ -78,11 +78,16 @@ func UpdateScout(ctx context.Context, db DB, id, status string, progress float64
 	return err
 }
 
-// FinishScout stores the report snapshot (the read model) and marks it done.
-func FinishScout(ctx context.Context, db DB, id string, report []byte, gamesUpTo *time.Time) error {
+// FinishScout stores the report snapshot (the read model), the manifest of
+// games it was built from, and marks it done.
+func FinishScout(ctx context.Context, db DB, id string, report []byte, gamesUpTo *time.Time, gameIDs []int64) error {
 	_, err := db.Exec(ctx, `UPDATE scouts SET status = 'done', progress = 1, message = 'Report ready', report = $2,
 		games_up_to = $3, finished_at = now(), updated_at = now() WHERE id::text = $1`, id, report, gamesUpTo)
 	if err != nil {
+		return err
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO scout_games (scout_id, game_id) SELECT $1::uuid, unnest($2::bigint[]) ON CONFLICT DO NOTHING`,
+		id, gameIDs); err != nil {
 		return err
 	}
 	_, err = db.Exec(ctx, `SELECT pg_notify($1, $2)`, ScoutEventsChannel, id)

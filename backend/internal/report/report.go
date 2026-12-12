@@ -170,6 +170,10 @@ type Report struct {
 	TimeClass     string         `json:"timeClass"`
 	GamesAnalysed int            `json:"gamesAnalysed"`
 	GamesWithEval int            `json:"gamesWithEval"`
+	// Coverage: the player's moves, and how many had engine scores on both
+	// sides of the move. Judged numbers only describe the scored moves.
+	PlayerMoves int `json:"playerMoves"`
+	ScoredMoves int `json:"scoredMoves"`
 	From          *time.Time     `json:"from,omitempty"`
 	To            *time.Time     `json:"to,omitempty"`
 	Overall       Record         `json:"overall"`
@@ -348,6 +352,7 @@ func Build(in Input) Result {
 			if !mine {
 				continue
 			}
+			rep.PlayerMoves++
 			clockBefore := prevClock
 			if m.ClockCS != nil {
 				prevClock = *m.ClockCS
@@ -360,6 +365,7 @@ func Build(in Input) Result {
 				continue
 			}
 			haveEvals = true
+			rep.ScoredMoves++
 			drop := chessx.MoverDrop(before, after, white)
 			j := chessx.Judge(drop)
 			acc := chessx.MoveAccuracy(before, after, white)
@@ -627,6 +633,33 @@ func confidence(high, medium bool) string {
 	return "low"
 }
 
+// phaseInsight compares the middlegame with the endgame. The opening is left
+// out: many opening moves are memorised, so its low error rate says little
+// about skill. A claim needs enough moves in both phases and a clear gap.
+func phaseInsight(phases []*PhaseStats) string {
+	var mid, end *PhaseStats
+	for _, ps := range phases {
+		switch ps.Phase {
+		case string(chessx.PhaseMiddlegame):
+			mid = ps
+		case string(chessx.PhaseEndgame):
+			end = ps
+		}
+	}
+	if mid == nil || end == nil || mid.Moves < 150 || end.Moves < 150 {
+		return ""
+	}
+	worse, better := mid, end
+	if end.ErrorsPer100 > mid.ErrorsPer100 {
+		worse, better = end, mid
+	}
+	if better.ErrorsPer100 <= 0 || worse.ErrorsPer100 < 1.5*better.ErrorsPer100 {
+		return ""
+	}
+	return fmt.Sprintf("More errors in the %s: %.1f mistakes or blunders per 100 moves (%d moves), against %.1f in the %s (%d moves).",
+		worse.Phase, worse.ErrorsPer100, worse.Moves, better.ErrorsPer100, better.Phase, better.Moves)
+}
+
 // insights writes plain-English findings, each backed by a number and only
 // when the sample is large enough to mean something.
 func insights(rep Report) []string {
@@ -641,19 +674,13 @@ func insights(rep Report) []string {
 	if fm := rep.Repertoire.FirstMoveAsWhite; len(fm) > 0 && rep.AsWhite.Games >= 10 && fm[0].Share >= 0.8 {
 		out = append(out, fmt.Sprintf("%s opens 1.%s in %.0f%% of White games: you can prepare one line deeply.", name, fm[0].Move, 100*fm[0].Share))
 	}
-	var worst *PhaseStats
-	for _, ps := range rep.Phases {
-		if ps.Moves >= 60 && (worst == nil || ps.ErrorsPer100 > worst.ErrorsPer100) {
-			worst = ps
-		}
-	}
-	if worst != nil && worst.ErrorsPer100 > 0 {
-		out = append(out, fmt.Sprintf("Weakest phase: the %s, with %.1f mistakes or blunders per 100 moves.", worst.Phase, worst.ErrorsPer100))
+	if s := phaseInsight(rep.Phases); s != "" {
+		out = append(out, s)
 	}
 	c := rep.Clock
-	if c.MovesUnderPressure >= 20 && c.ErrorRateNormal > 0 && c.ErrorRateUnderPressure >= 2*c.ErrorRateNormal {
-		out = append(out, fmt.Sprintf("Cracks under time pressure: %.0f%% of moves with little time left are mistakes, against %.0f%% otherwise. Keep the game complicated and the clock running.",
-			100*c.ErrorRateUnderPressure, 100*c.ErrorRateNormal))
+	if c.MovesUnderPressure >= 50 && c.ErrorRateNormal > 0 && c.ErrorRateUnderPressure >= 2*c.ErrorRateNormal {
+		out = append(out, fmt.Sprintf("Cracks under time pressure: %.0f%% of their %d moves with little time left were mistakes or blunders, against %.0f%% of their other %d moves. Keep the game complicated and the clock running.",
+			100*c.ErrorRateUnderPressure, c.MovesUnderPressure, 100*c.ErrorRateNormal, c.MovesWithClock-c.MovesUnderPressure))
 	}
 	if rep.Overall.Games >= 20 && c.LossesOnTime*10 >= rep.Overall.Losses*3 && c.LossesOnTime >= 3 {
 		out = append(out, fmt.Sprintf("%d of %d losses were on time.", c.LossesOnTime, rep.Overall.Losses))
