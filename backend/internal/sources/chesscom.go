@@ -81,7 +81,7 @@ func (g chessComGame) toGame() (Game, bool) {
 	if fen, ok := pg[0].Tags["SetUp"]; ok && fen == "1" {
 		return Game{}, false // custom start position
 	}
-	sans := MovetextSANs(pg[0].Movetext)
+	sans, clocks := parseMovetext(pg[0].Movetext)
 	if len(sans) == 0 {
 		return Game{}, false
 	}
@@ -100,21 +100,47 @@ func (g chessComGame) toGame() (Game, bool) {
 		White:       Side{Username: g.White.Username, Rating: g.White.Rating},
 		Black:       Side{Username: g.Black.Username, Rating: g.Black.Rating},
 		Result:      pg[0].Tags["Result"],
-		Termination: pg[0].Tags["Termination"],
+		Termination: g.termination(pg[0].Tags["Termination"]),
 		SAN:         sans,
+		ClocksCS:    clocks,
 	}
 	if out.TimeClass == "daily" {
 		out.TimeClass = TimeCorrespondence
 	}
-	clocks := ClocksFromPGN(pg[0].Movetext)
-	out.ClocksCS = make([]int, len(sans))
-	for i := range out.ClocksCS {
-		out.ClocksCS[i] = -1
-		if i < len(clocks) {
-			out.ClocksCS[i] = clocks[i]
+	return out, true
+}
+
+func (g chessComGame) termination(text string) string {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "", "normal", "?", "-", "unknown", "unterminated":
+	default:
+		return text
+	}
+	for _, result := range []string{g.White.Result, g.Black.Result} {
+		switch result {
+		case "checkmated":
+			return "checkmate"
+		case "timeout":
+			return "timeout"
+		case "resigned":
+			return "resignation"
+		case "agreed":
+			return "draw by agreement"
+		case "repetition":
+			return "draw by repetition"
+		case "stalemate":
+			return "stalemate"
+		case "insufficient":
+			return "insufficient material"
+		case "timevsinsufficient":
+			return "draw" // A flag fall without mating material is a draw.
+		case "abandoned":
+			return "abandoned"
+		case "50move":
+			return "drawn by 50-move rule"
 		}
 	}
-	return out, true
+	return text
 }
 
 // FetchGames walks monthly archives from newest to oldest.
