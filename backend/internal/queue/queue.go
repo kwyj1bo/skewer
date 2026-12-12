@@ -52,9 +52,12 @@ func Enqueue(ctx context.Context, q Querier, kind string, payload any, opt Optio
 	if opt.MaxAttempts == 0 {
 		opt.MaxAttempts = 5
 	}
-	runAfter := opt.RunAfter
-	if runAfter.IsZero() {
-		runAfter = time.Now()
+	// "Now" comes from the database, the same clock claim() compares with:
+	// the app's clock may be skewed against it (a container VM, another host),
+	// which would delay new jobs.
+	var runAfter *time.Time
+	if !opt.RunAfter.IsZero() {
+		runAfter = &opt.RunAfter
 	}
 	var dedupe *string
 	if opt.DedupeKey != "" {
@@ -63,7 +66,7 @@ func Enqueue(ctx context.Context, q Querier, kind string, payload any, opt Optio
 	var id int64
 	err = q.QueryRow(ctx, `
 		INSERT INTO jobs (kind, payload, priority, max_attempts, run_after, dedupe_key)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		VALUES ($1, $2, $3, $4, coalesce($5::timestamptz, now()), $6)
 		ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND status IN ('queued', 'running')
 		DO NOTHING
 		RETURNING id`, kind, body, opt.Priority, opt.MaxAttempts, runAfter, dedupe).Scan(&id)
