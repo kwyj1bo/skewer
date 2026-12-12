@@ -199,3 +199,29 @@ func TestBuildSplitsByRatingGap(t *testing.T) {
 		t.Fatalf("first seen = %v, want %v", first, g1.PlayedAt)
 	}
 }
+
+func TestConversionInsightsNeedTheInterval(t *testing.T) {
+	has := func(out []string, prefix string) bool {
+		for _, s := range out {
+			if len(s) >= len(prefix) && s[:len(prefix)] == prefix {
+				return true
+			}
+		}
+		return false
+	}
+	// 3 of 5 converted: the interval is far too wide to call it a weakness.
+	r := Report{Conversion: Conversion{WinningGames: 5, Converted: 3}}
+	if has(insights(r), "Struggles to convert") {
+		t.Fatal("5 games should not support a conversion claim")
+	}
+	// 10 of 20: the upper bound (about 70%) is under 75%.
+	r = Report{Conversion: Conversion{WinningGames: 20, Converted: 10}}
+	if !has(insights(r), "Struggles to convert") {
+		t.Fatal("10 of 20 should support it")
+	}
+	// Saved 17 of 29 clearly lost games: the lower bound (about 41%) is over 20%.
+	r = Report{Conversion: Conversion{LosingGames: 29, Saved: 17}}
+	if !has(insights(r), "Dangerous when worse") {
+		t.Fatal("17 of 29 should support it")
+	}
+}

@@ -735,19 +735,34 @@ func insights(rep Report) []string {
 		out = append(out, s)
 	}
 	c := rep.Clock
-	if c.MovesUnderPressure >= 50 && c.ErrorRateNormal > 0 && c.ErrorRateUnderPressure >= 2*c.ErrorRateNormal {
-		out = append(out, fmt.Sprintf("Cracks under time pressure: %.0f%% of their %d moves with little time left were mistakes or blunders, against %.0f%% of their other %d moves. Keep the game complicated and the clock running.",
-			100*c.ErrorRateUnderPressure, c.MovesUnderPressure, 100*c.ErrorRateNormal, c.MovesWithClock-c.MovesUnderPressure))
+	// Moves within a game are not independent, so the claim also needs time
+	// trouble in 10+ games, and the two 95% intervals must not overlap.
+	normal := c.MovesWithClock - c.MovesUnderPressure
+	if c.MovesUnderPressure >= 50 && c.GamesInTimeTrouble >= 10 && normal > 0 && c.ErrorRateUnderPressure >= 2*c.ErrorRateNormal {
+		pLo, pHi := Wilson(c.ErrorRateUnderPressure, c.MovesUnderPressure)
+		_, nHi := Wilson(c.ErrorRateNormal, normal)
+		if pLo > nHi {
+			out = append(out, fmt.Sprintf("Cracks under time pressure: %.0f%% (%.0f–%.0f%%) of their %d moves with little time left were mistakes or blunders, against %.0f%% of their other %d moves, over %d games with little time left. Keep the game complicated and the clock running.",
+				100*c.ErrorRateUnderPressure, 100*pLo, 100*pHi, c.MovesUnderPressure, 100*c.ErrorRateNormal, normal, c.GamesInTimeTrouble))
+		}
 	}
 	if rep.Overall.Games >= 20 && c.LossesOnTime*10 >= rep.Overall.Losses*3 && c.LossesOnTime >= 3 {
 		out = append(out, fmt.Sprintf("%d of %d losses were on time.", c.LossesOnTime, rep.Overall.Losses))
 	}
 	cv := rep.Conversion
-	if cv.WinningGames >= 5 && cv.Rate != nil && *cv.Rate < 65 {
-		out = append(out, fmt.Sprintf("Struggles to convert: won only %d of %d games where they were clearly winning. Don't resign bad positions early.", cv.Converted, cv.WinningGames))
+	// Conversion claims need the whole 95% interval on the unusual side:
+	// players usually win most clearly winning games and save few lost ones.
+	if cv.WinningGames >= 8 {
+		p := float64(cv.Converted) / float64(cv.WinningGames)
+		if lo, hi := Wilson(p, cv.WinningGames); hi < 0.75 {
+			out = append(out, fmt.Sprintf("Struggles to convert: won only %d of %d games where they were clearly winning (%.0f–%.0f%%). Don't resign bad positions early.", cv.Converted, cv.WinningGames, 100*lo, 100*hi))
+		}
 	}
-	if cv.LosingGames >= 5 && cv.SaveRate != nil && *cv.SaveRate >= 35 {
-		out = append(out, fmt.Sprintf("Dangerous when worse: saved %d of %d clearly lost games. Do not relax when you are winning.", cv.Saved, cv.LosingGames))
+	if cv.LosingGames >= 8 {
+		p := float64(cv.Saved) / float64(cv.LosingGames)
+		if lo, hi := Wilson(p, cv.LosingGames); lo > 0.2 {
+			out = append(out, fmt.Sprintf("Dangerous when worse: saved %d of %d clearly lost games (%.0f–%.0f%%). Do not relax when you are winning.", cv.Saved, cv.LosingGames, 100*lo, 100*hi))
+		}
 	}
 	if len(rep.Avoid) > 0 && rep.Avoid[0].Confidence != "low" {
 		a := rep.Avoid[0]
