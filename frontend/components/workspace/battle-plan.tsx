@@ -8,6 +8,7 @@ import { pct, plural } from "@/components/report/parts";
 import PrepPanel from "@/components/prep/prep-panel";
 import MyRepertoire from "./my-repertoire";
 import LineList from "./line-list";
+import { SavedLines } from "./saved-lines";
 import { useTab } from "./workspace";
 
 type Colour = "white" | "black";
@@ -92,6 +93,9 @@ export default function BattlePlan({ report: r, scoutId }: { report: Report; sco
               <LineList lines={strong} empty="No line with 4+ games where they do better than usual." onOpen={openLine} />
             </Panel>
           </div>
+
+          <SavedLines key={theirs} playerId={r.player.id} opponent={name} theirs={theirs}
+            onOpen={(ucis) => go("openings", { as: theirs, line: ucis.join(" ") })} />
 
           <div className="print:hidden"><MyRepertoire report={r} you={you} onOpen={(path) => openLine({ path })} /></div>
 

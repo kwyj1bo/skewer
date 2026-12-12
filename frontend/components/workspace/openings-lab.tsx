@@ -12,6 +12,7 @@ import { Badge, Empty, Panel, ScoreWithCI, Segmented, WDLBar } from "@/component
 import { OpeningTable, pct } from "@/components/report/parts";
 import { useTab } from "./workspace";
 import LineList from "./line-list";
+import { SaveLine } from "./saved-lines";
 
 type Colour = "white" | "black";
 
@@ -85,6 +86,8 @@ export default function OpeningsLab({ report: r, scoutId }: { report: Report; sc
           <p className="min-h-5 text-sm text-soft">
             {path.length === 0 ? "Starting position." : movesText(path.map((p) => p.san!))}
           </p>
+          <SaveLine key={path.map((p) => p.uci).join(" ") + theirs} playerId={r.player.id} theirs={theirs}
+            ucis={path.map((p) => p.uci!)} sans={path.map((p) => p.san!)} />
         </div>
 
         <Panel title={theyMove ? `What ${name} plays here` : `What their opponents played here`}
