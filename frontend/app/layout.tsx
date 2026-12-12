@@ -17,7 +17,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className={cn("h-full antialiased font-mono", mono.variable, nunito.variable)}>
       <body className="flex min-h-full flex-col bg-surface text-fg">
-        <header className="mx-auto flex w-full max-w-[1250px] items-center justify-between gap-3 px-4 py-4 md:px-12 md:py-5">
+        <header className="mx-auto flex w-full print:hidden max-w-[1250px] items-center justify-between gap-3 px-4 py-4 md:px-12 md:py-5">
           <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="Skewer home">
             <span className="h-6 w-[3px] rounded-full bg-mint" aria-hidden />
             <span className="font-[family-name:var(--font-display)] text-xl font-extrabold tracking-tight md:text-2xl">skewer.</span>

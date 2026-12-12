@@ -70,3 +70,9 @@ body {
 .tabular {
 	font-variant-numeric: tabular-nums;
 }
+
+/* Printing the battle plan: dark panels on white paper. */
+@media print {
+	* { color: #111 !important; background: transparent !important; border-color: #bbb !important; box-shadow: none !important; }
+	section, details { break-inside: avoid; }
+}

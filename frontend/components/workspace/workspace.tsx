@@ -78,13 +78,13 @@ export default function Workspace({ scout, report: r }: { scout: Scout; report: 
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-start gap-2 text-sm">
+        <div className="flex flex-wrap items-start gap-2 text-sm print:hidden">
           {r.player.platform !== "upload" && <FollowButton playerId={r.player.id} timeClass={r.timeClass} />}
           <Link href="/scout" className="rounded-full border border-line px-4 py-2 font-semibold text-soft hover:border-mint hover:text-fg">New scout</Link>
         </div>
       </header>
 
-      <nav role="tablist" aria-label="Report sections" className="-mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0">
+      <nav role="tablist" aria-label="Report sections" className="print:hidden -mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0">
         {TABS.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)}
             className={cn("relative whitespace-nowrap px-3 py-2.5 text-sm font-semibold transition-colors",
