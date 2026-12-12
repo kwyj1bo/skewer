@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -174,6 +175,36 @@ func (s *Server) handleGetScout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, sc)
+}
+
+// handleRequestDeep queues the deep check for a finished scout that does not
+// have one yet (reports made before the deep check existed). It is idempotent:
+// the job is deduplicated per scout, and a report that has it is left alone.
+func (s *Server) handleRequestDeep(w http.ResponseWriter, r *http.Request) {
+	sc, err := s.store.Scout(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Scout not found.")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load the scout.")
+		return
+	}
+	if sc.Status != "done" || len(sc.Report) == 0 {
+		writeError(w, http.StatusConflict, "The report is not ready yet.")
+		return
+	}
+	var has struct {
+		Deep json.RawMessage `json:"deep"`
+	}
+	if err := json.Unmarshal(sc.Report, &has); err == nil && len(has.Deep) > 0 && string(has.Deep) != "null" {
+		writeJSON(w, http.StatusOK, map[string]any{"queued": false, "done": true})
+		return
+	}
+	if _, err := scout.EnqueueDeep(r.Context(), s.store.Pool, sc.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not queue the deep check.")
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"queued": true})
 }
 
 func (s *Server) handleGetPlayer(w http.ResponseWriter, r *http.Request) {

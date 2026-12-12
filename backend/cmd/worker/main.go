@@ -77,6 +77,9 @@ func run(log *slog.Logger) error {
 		Log:      log,
 		BotGames: cfg.BotTrainGames,
 	}
+	if cfg.DeepDepth > 0 {
+		svc.Deep = &scout.Deep{Engine: engines, Name: engines.Version(), Cache: svc.Store, Depth: cfg.DeepDepth, Workers: engines.Size()}
+	}
 	watcher := &watch.Service{Pool: pool, Log: log, Hour: cfg.WatchlistHourUTC}
 	handlers := svc.Handlers()
 	for k, h := range watcher.Handlers() {

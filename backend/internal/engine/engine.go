@@ -47,6 +47,7 @@ type process struct {
 	lines  chan string
 	done   chan struct{}
 	hashMB int
+	name   string // "id name" from the UCI handshake, e.g. "Stockfish 17.1"
 }
 
 func start(path string, hashMB int) (*process, error) {
@@ -74,7 +75,7 @@ func start(path string, hashMB int) (*process, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	p.send("uci")
-	if err := p.waitFor(ctx, "uciok"); err != nil {
+	if err := p.handshake(ctx); err != nil {
 		p.kill()
 		return nil, err
 	}
@@ -89,6 +90,26 @@ func start(path string, hashMB int) (*process, error) {
 }
 
 func (p *process) send(cmd string) { fmt.Fprintln(p.stdin, cmd) }
+
+// handshake waits for "uciok" and records the engine's name on the way, so
+// cached analysis can say which engine produced it.
+func (p *process) handshake(ctx context.Context) error {
+	for {
+		select {
+		case l := <-p.lines:
+			if name, ok := strings.CutPrefix(l, "id name "); ok {
+				p.name = strings.TrimSpace(name)
+			}
+			if strings.HasPrefix(l, "uciok") {
+				return nil
+			}
+		case <-p.done:
+			return ErrEngineDead
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
 
 func (p *process) waitFor(ctx context.Context, token string) error {
 	for {
@@ -252,13 +273,14 @@ func parseInfo(l string, whiteToMove bool) (int, Line, bool) {
 
 // Pool is a fixed set of Stockfish processes.
 type Pool struct {
-	Name   string
-	path   string
-	hashMB int
-	ch     chan *process
-	size   int
-	mu     sync.Mutex
-	closed bool
+	Name    string
+	path    string
+	hashMB  int
+	ch      chan *process
+	size    int
+	mu      sync.Mutex
+	closed  bool
+	version string
 	// OnSearch is called after each search with its duration (for metrics).
 	OnSearch func(pool string, d time.Duration, err error)
 }
@@ -275,6 +297,7 @@ func NewPool(name, path string, size, hashMB int) (*Pool, error) {
 			p.Close()
 			return nil, err
 		}
+		p.version = proc.name
 		p.ch <- proc
 	}
 	return p, nil
@@ -282,6 +305,9 @@ func NewPool(name, path string, size, hashMB int) (*Pool, error) {
 
 // Size is the number of processes in the pool.
 func (p *Pool) Size() int { return p.size }
+
+// Version is the engine name the processes reported, e.g. "Stockfish 17.1".
+func (p *Pool) Version() string { return p.version }
 
 // Analyse waits for a free process (or ctx), runs the search and returns
 // the process. A crashed process is replaced.

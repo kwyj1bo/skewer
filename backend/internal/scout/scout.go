@@ -53,6 +53,8 @@ type Service struct {
 	Now      func() time.Time
 	// BotGames is how many games bot.fetch downloads before training a bot.
 	BotGames int
+	// Deep re-checks the reported mistakes deeper and builds puzzles (nil = off).
+	Deep *Deep
 }
 
 func (s *Service) Handlers() map[string]queue.Handler {
@@ -60,6 +62,7 @@ func (s *Service) Handlers() map[string]queue.Handler {
 		KindFetch:    s.handleFetch,
 		KindAnalyse:  s.handleAnalyse,
 		KindBotFetch: s.handleBotFetch,
+		KindDeep:     s.handleDeep,
 	}
 }
 
@@ -315,6 +318,10 @@ func (s *Service) handleAnalyse(ctx context.Context, job queue.Job) error {
 	upTo := games[0].PlayedAt
 	return s.Store.InTx(ctx, func(tx pgx.Tx) error {
 		if err := store.FinishScout(ctx, tx, sc.ID, body, &upTo); err != nil {
+			return err
+		}
+		// Deep check of the reported mistakes and training puzzles (deep.go).
+		if _, err := EnqueueDeep(ctx, tx, sc.ID); err != nil {
 			return err
 		}
 		// Pattern clustering runs in the Python worker when it is deployed;

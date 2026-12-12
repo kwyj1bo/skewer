@@ -189,6 +189,7 @@ type Report struct {
 	Avoid         []Priority     `json:"avoid"`
 	Insights      []string       `json:"insights"`
 	Patterns      any            `json:"patterns"` // null until the ML worker (ml.patterns) fills it in
+	Deep          any            `json:"deep"`     // null until the scout.deep job fills it in
 }
 
 // Result is the report plus the judged moves to store.

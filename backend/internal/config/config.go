@@ -21,6 +21,7 @@ type Config struct {
 	BatchPool       int // engines for scout analysis
 	EngineHashMB    int
 	AnalysisDepth   int // depth for scout analysis
+	DeepDepth       int // depth for the deep check of reported mistakes and puzzles (0 = off)
 	InteractiveMS   int // default think time for interactive requests
 
 	LichessBaseURL  string
@@ -98,6 +99,7 @@ func Load() (Config, error) {
 		{"BATCH_ENGINES", 4, &c.BatchPool},
 		{"ENGINE_HASH_MB", 32, &c.EngineHashMB},
 		{"ANALYSIS_DEPTH", 12, &c.AnalysisDepth},
+		{"DEEP_DEPTH", 18, &c.DeepDepth},
 		{"INTERACTIVE_MS", 600, &c.InteractiveMS},
 		{"WORKER_CONCURRENCY", 2, &c.WorkerConcurrency},
 		{"MAX_GAMES_PER_SCOUT", 300, &c.MaxGamesPerScout},
@@ -140,6 +142,8 @@ func Load() (Config, error) {
 	switch {
 	case c.InteractivePool < 1 || c.BatchPool < 1:
 		return c, fmt.Errorf("engine pools must have at least 1 engine")
+	case c.DeepDepth != 0 && (c.DeepDepth < c.AnalysisDepth || c.DeepDepth > 30):
+		return c, fmt.Errorf("DEEP_DEPTH must be 0 or between ANALYSIS_DEPTH and 30")
 	case c.AnalysisDepth < 4 || c.AnalysisDepth > 30:
 		return c, fmt.Errorf("ANALYSIS_DEPTH must be 4..30")
 	case c.MaxGamesPerScout < 10:
