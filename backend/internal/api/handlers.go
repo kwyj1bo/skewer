@@ -179,6 +179,24 @@ func (s *Server) handleGetScout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sc)
 }
 
+// handleScoutGames lists the games behind a report (its manifest).
+func (s *Server) handleScoutGames(w http.ResponseWriter, r *http.Request) {
+	sc, err := s.store.Scout(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Scout not found.")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load the scout.")
+		return
+	}
+	games, err := s.store.ScoutGames(r.Context(), sc.ID, sc.PlayerID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load the games.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"games": games})
+}
+
 // handleRequestDeep queues the deep check for a finished scout that does not
 // have one yet (reports made before the deep check existed). It is idempotent:
 // the job is deduplicated per scout, and a report that has it is left alone.

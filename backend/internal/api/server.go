@@ -56,6 +56,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/scouts/{id}", s.handleGetScout)
 	mux.HandleFunc("GET /api/scouts/{id}/events", s.handleScoutEvents)
 	mux.HandleFunc("POST /api/scouts/{id}/deep", s.handleRequestDeep)
+	mux.HandleFunc("GET /api/scouts/{id}/games", s.handleScoutGames)
 	mux.HandleFunc("GET /api/players/{platform}/{username}", s.handleGetPlayer)
 	mux.HandleFunc("GET /api/players/{id}/moves", s.handlePlayerMoves)
 	mux.HandleFunc("GET /api/players/{id}/bot", s.handleGetBot)

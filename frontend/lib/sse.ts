@@ -3,8 +3,14 @@ export type SSEEvent = { event: string; data: string };
 /** Incremental parser for a text/event-stream body (fetch + POST, which EventSource can't do). */
 export function createSSEParser(onEvent: (e: SSEEvent) => void) {
   let buf = "";
+  let lastWasCR = false;
   return (chunk: string) => {
-    buf += chunk.replace(/\r\n/g, "\n");
+    // CRLF, CR and LF all end a line. A CR always ends one; when a chunk
+    // ends in CR, an LF at the start of the next chunk belongs to it.
+    let text = lastWasCR && chunk.startsWith("\n") ? chunk.slice(1) : chunk;
+    if (chunk.length) lastWasCR = chunk.endsWith("\r");
+    text = text.replace(/\r\n?/g, "\n");
+    buf += text;
     let i: number;
     while ((i = buf.indexOf("\n\n")) >= 0) {
       const block = buf.slice(0, i);

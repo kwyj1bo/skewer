@@ -151,3 +151,28 @@ func TestPhaseInsightNeedsSampleAndGap(t *testing.T) {
 		t.Fatalf("got %q", s)
 	}
 }
+
+func TestBuildOpeningTree(t *testing.T) {
+	const me, opp = 1, 2
+	g1 := makeGame(t, 30, me, opp, "1-0", []string{"e4", "e5", "Nf3", "Nc6"}, nil)
+	g2 := makeGame(t, 31, me, opp, "0-1", []string{"e4", "c5", "Nf3", "d6"}, nil)
+	g3 := makeGame(t, 32, me, opp, "1/2-1/2", []string{"e4", "e5", "Bc4", "Nf6"}, nil)
+	g4 := makeGame(t, 33, opp, me, "1-0", []string{"d4", "d5"}, nil)
+	r := Build(Input{Player: store.Player{ID: me}, Games: []store.Game{g1, g2, g3, g4}, Now: time.Unix(0, 0)}).Report
+	w := r.Tree.White
+	if w.Games != 3 || len(w.Children) != 1 || w.Children[0].SAN != "e4" {
+		t.Fatalf("white root = %+v", w)
+	}
+	e4 := w.Children[0]
+	// 1...e5 twice is kept; 1...c5 once is pruned.
+	if len(e4.Children) != 1 || e4.Children[0].SAN != "e5" || e4.Children[0].Games != 2 {
+		t.Fatalf("after 1.e4: %+v", e4.Children)
+	}
+	e5 := e4.Children[0]
+	if e5.Wins != 1 || e5.Draws != 1 || e5.Losses != 0 || len(e5.Children) != 0 {
+		t.Fatalf("1.e4 e5 node = %+v", e5)
+	}
+	if b := r.Tree.Black; b.Games != 1 || b.Losses != 1 || len(b.Children) != 0 {
+		t.Fatalf("black root = %+v", b)
+	}
+}

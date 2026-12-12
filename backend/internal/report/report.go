@@ -192,6 +192,10 @@ type Report struct {
 	Priorities    []Priority     `json:"priorities"`
 	Avoid         []Priority     `json:"avoid"`
 	Insights      []string       `json:"insights"`
+	// Tree is the opening tree of the report's games, one per colour the
+	// player had: every line reached in at least TreeMinGames games, up to
+	// TreePlies plies. Both sides' moves are in it.
+	Tree *Trees `json:"tree,omitempty"`
 	Patterns      any            `json:"patterns"` // null until the ML worker (ml.patterns) fills it in
 	Deep          any            `json:"deep"`     // null until the scout.deep job fills it in
 }
@@ -259,6 +263,7 @@ func Build(in Input) Result {
 	repliesB := map[string]map[string]*Record{}
 	var mistakes []store.Mistake
 	var outs []MistakeOut
+	trees := &Trees{White: newTreeNode(), Black: newTreeNode()}
 	var oppSum, oppN int
 	var accTotal float64
 	var accN int
@@ -329,6 +334,12 @@ func Build(in Input) Result {
 			}
 			repliesB[w1][b1].add(pts)
 		}
+
+		tree := trees.Black
+		if white {
+			tree = trees.White
+		}
+		tree.add(g, pts)
 
 		// Move-by-move judgement.
 		base := sources.BaseSeconds(g.TimeControl) * 100
@@ -479,6 +490,9 @@ func Build(in Input) Result {
 	if rep.Mistakes == nil {
 		rep.Mistakes = []MistakeOut{}
 	}
+	trees.White.prune()
+	trees.Black.prune()
+	rep.Tree = trees
 	rep.Priorities, rep.Avoid = priorities(rep)
 	rep.Insights = insights(rep)
 	return Result{Report: rep, Mistakes: mistakes}
