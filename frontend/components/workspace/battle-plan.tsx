@@ -6,6 +6,7 @@ import { linesToPrepare, mainLine, movesText, strongLines, type LineToPrepare } 
 import { Badge, Empty, Panel, Segmented, WDLBar } from "@/components/ui/kit";
 import { pct, plural } from "@/components/report/parts";
 import PrepPanel from "@/components/prep/prep-panel";
+import MyRepertoire from "./my-repertoire";
 import { useTab } from "./workspace";
 
 type Colour = "white" | "black";
@@ -90,6 +91,8 @@ export default function BattlePlan({ report: r, scoutId }: { report: Report; sco
               <LineList lines={strong} empty="No line with 4+ games where they do better than usual." onOpen={openLine} />
             </Panel>
           </div>
+
+          <div className="print:hidden"><MyRepertoire report={r} you={you} onOpen={(path) => openLine({ path })} /></div>
 
           <Panel title="5. Their habits" hint="Findings that pass the report's sample-size checks, with the numbers behind them.">
             <ul className="flex flex-col gap-2 text-sm">
