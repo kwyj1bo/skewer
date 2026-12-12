@@ -12,7 +12,10 @@ import { cn } from "@/lib/utils";
 import { Badge, Empty, Panel, Segmented, Skeleton } from "@/components/ui/kit";
 import { useTab } from "./workspace";
 
-type Progress = Record<string, "solved" | "missed">;
+// "first": solved on the first attempt; "solved": solved after a miss;
+// "missed": not solved yet. First-try success is what predicts the game.
+type Status = "first" | "solved" | "missed";
+type Progress = Record<string, Status>;
 type Difficulty = "all" | Puzzle["difficulty"];
 
 const storeKey = (playerId: number) => `skewer:training:${playerId}`;
@@ -28,8 +31,10 @@ function useProgress(playerId: number): [Progress, (id: string, v: "solved" | "m
     }
   });
   const mark = (id: string, v: "solved" | "missed") => setP((prev) => {
-    if (prev[id] === "solved") return prev; // a solved puzzle stays solved
-    const next = { ...prev, [id]: v };
+    const was = prev[id];
+    if (was === "first" || was === "solved") return prev; // solved stays solved
+    const now: Status = v === "missed" ? "missed" : was === "missed" ? "solved" : "first";
+    const next = { ...prev, [id]: now };
     try { localStorage.setItem(storeKey(playerId), JSON.stringify(next)); } catch { /* ignore */ }
     return next;
   });
@@ -69,7 +74,8 @@ export default function Training({ report: r, deep, onRetry }: { report: Report;
     return <Empty>None of the confirmed mistakes left a clearly winning reply, so there are no puzzles for this report.</Empty>;
   }
   const list = all.filter((p) => difficulty === "all" || p.difficulty === difficulty);
-  const solved = all.filter((p) => progress[p.id] === "solved").length;
+  const solved = all.filter((p) => progress[p.id] === "solved" || progress[p.id] === "first").length;
+  const firstTry = all.filter((p) => progress[p.id] === "first").length;
   if (list.length === 0) {
     return (
       <div className="flex flex-col gap-4">
@@ -90,7 +96,7 @@ export default function Training({ report: r, deep, onRetry }: { report: Report;
         <Segmented label="Difficulty" value={difficulty} onChange={setDifficulty}
           options={[{ value: "all", label: "All" }, { value: "easy", label: "Easy" }, { value: "medium", label: "Medium" }, { value: "hard", label: "Hard" }]} />
         <div className="flex items-center gap-3">
-          <p className="tabular text-sm text-soft">{solved} of {all.length} solved</p>
+          <p className="tabular text-sm text-soft">{solved} of {all.length} solved{solved > 0 && <span className="text-faint"> · {firstTry} first try</span>}</p>
           <button onClick={() => download(`skewer-puzzles-${name}.pgn`, puzzlesToPGN(list, name))}
             className="rounded-md border border-line px-3 py-1 text-xs font-semibold text-soft hover:text-fg">PGN</button>
         </div>
@@ -105,7 +111,7 @@ export default function Training({ report: r, deep, onRetry }: { report: Report;
         {list.map((p, i) => (
           <button key={p.id} onClick={() => go("training", { p: p.id })} title={`${p.moveNumber}${p.theirMove} · ${p.difficulty}`}
             className={cn("tabular h-8 w-8 rounded-md text-xs font-semibold",
-              p.id === current.id ? "bg-mint text-on-mint" : progress[p.id] === "solved" ? "bg-win/20 text-win" : progress[p.id] === "missed" ? "bg-loss/20 text-loss" : "bg-raised text-soft hover:bg-line")}>
+              p.id === current.id ? "bg-mint text-on-mint" : progress[p.id] === "first" ? "bg-win/30 text-win" : progress[p.id] === "solved" ? "bg-win/10 text-win" : progress[p.id] === "missed" ? "bg-loss/20 text-loss" : "bg-raised text-soft hover:bg-line")}>
             {i + 1}
           </button>
         ))}
@@ -123,7 +129,7 @@ type Phase =
 const PROMOTIONS = [{ p: "q", label: "Queen" }, { p: "r", label: "Rook" }, { p: "b", label: "Bishop" }, { p: "n", label: "Knight" }] as const;
 
 function PuzzleView({ p, name, onResult, onNext, status }: {
-  p: Puzzle; name: string; onResult: (v: "solved" | "missed") => void; onNext?: () => void; status?: "solved" | "missed";
+  p: Puzzle; name: string; onResult: (v: "solved" | "missed") => void; onNext?: () => void; status?: Status;
 }) {
   const start = useMemo(() => fullFen(p.fen), [p.fen]);
   const [fen, setFen] = useState(start);
@@ -213,7 +219,7 @@ function PuzzleView({ p, name, onResult, onNext, status }: {
       </div>
 
       <Panel title={`${p.solverColor === "white" ? "White" : "Black"} to move`}
-        aside={<div className="flex gap-1.5"><Badge tone={p.difficulty === "hard" ? "bad" : p.difficulty === "medium" ? "warn" : "good"}>{p.difficulty}</Badge>{status && <Badge tone={status === "solved" ? "good" : "bad"}>{status}</Badge>}</div>}>
+        aside={<div className="flex gap-1.5"><Badge tone={p.difficulty === "hard" ? "bad" : p.difficulty === "medium" ? "warn" : "good"}>{p.difficulty}</Badge>{status && <Badge tone={status === "missed" ? "bad" : "good"}>{status === "first" ? "solved first try" : status}</Badge>}</div>}>
         <p className="text-sm text-soft">
           {name} just played <span className="font-semibold text-loss">{p.moveNumber}{p.theirMove}</span> ({p.phase}{p.opening ? `, ${p.opening}` : ""}).
           It cost them about {Math.round(p.winDrop * 50)} points of win percentage. Find the move that punishes it.
