@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { ARROW_GOOD, BOARD_SQUARES } from "@/lib/board-theme";
 import { fullFen, playUci } from "@/lib/chess";
 import { judgeBySearch, judgeKnown, puzzlesToPGN, winPct, type Verdict } from "@/lib/puzzle";
-import type { Puzzle, Report } from "@/lib/types";
+import type { DeepState, Puzzle, Report } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Badge, Empty, Panel, Segmented, Skeleton } from "@/components/ui/kit";
 import { useTab } from "./workspace";
@@ -36,7 +36,7 @@ function useProgress(playerId: number): [Progress, (id: string, v: "solved" | "m
   return [p, mark];
 }
 
-export default function Training({ report: r }: { report: Report }) {
+export default function Training({ report: r, deep, onRetry }: { report: Report; deep: DeepState; onRetry: () => void }) {
   const [, go, params] = useTab();
   const [difficulty, setDifficulty] = useState<Difficulty>("all");
   const [progress, mark] = useProgress(r.player.id);
@@ -45,6 +45,17 @@ export default function Training({ report: r }: { report: Report }) {
   const [pinned] = useState(() => r.deep?.puzzles.find((p) => !progress[p.id])?.id);
   const name = r.player.username;
 
+  if (!r.deep && deep === "failed") {
+    return (
+      <Panel title="The deep check failed">
+        <p className="mb-3 text-sm text-soft">Stockfish could not finish searching {name}&apos;s mistakes again, so there are no puzzles yet.</p>
+        <button onClick={onRetry} className="rounded-md bg-mint px-3 py-1.5 text-sm font-semibold text-on-mint hover:bg-mint-strong">Try again</button>
+      </Panel>
+    );
+  }
+  if (!r.deep && deep === "off") {
+    return <Empty>The deep check is turned off on this server (DEEP_DEPTH=0), so this report has no puzzles.</Empty>;
+  }
   if (!r.deep) {
     return (
       <Panel title="Preparing puzzles">

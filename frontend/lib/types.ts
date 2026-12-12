@@ -102,7 +102,21 @@ export type ScoutStatus = "queued" | "fetching" | "analysing" | "done" | "failed
 export type Scout = {
   id: string; playerId: number; timeClass: TimeClass; maxGames: number; status: ScoutStatus;
   progress: number; message: string; error?: string; report?: Report; createdAt: string;
+  /** For finished scouts: state of the background jobs that add to the report, by job kind. */
+  enrichment?: Partial<Record<"scout.deep" | "ml.patterns", "queued" | "running" | "done" | "dead">>;
+  deepEnabled?: boolean;
 };
+
+/** Where the deep check of a finished report stands. */
+export type DeepState = "done" | "working" | "failed" | "off";
+export function deepState(s: Scout): DeepState {
+  if (s.report?.deep) return "done";
+  if (s.deepEnabled === false) return "off";
+  const job = s.enrichment?.["scout.deep"];
+  if (job === "dead") return "failed";
+  if (job === "done") return "failed"; // finished without writing a result
+  return "working";
+}
 
 export type BookMove = { uci: string; san: string; count: number; score: number; lastPlayed: string };
 

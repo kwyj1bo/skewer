@@ -176,7 +176,21 @@ func (s *Server) handleGetScout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Could not load the scout.")
 		return
 	}
-	writeJSON(w, http.StatusOK, sc)
+	if sc.Status != "done" {
+		writeJSON(w, http.StatusOK, sc)
+		return
+	}
+	// The report is ready; say how its background enrichments are doing, so
+	// the page can tell "still working" from "failed" from "turned off".
+	jobs, err := s.store.EnrichmentJobs(r.Context(), sc.ID, []string{scout.KindDeep, scout.KindPatterns})
+	if err != nil {
+		jobs = map[string]string{}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		store.Scout
+		Enrichment  map[string]string `json:"enrichment"`
+		DeepEnabled bool              `json:"deepEnabled"`
+	}{sc, jobs, s.cfg.DeepDepth > 0})
 }
 
 // handleScoutGames lists the games behind a report (its manifest).

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect } from "react";
 import { rememberScout } from "@/lib/recent";
-import type { Report, Scout } from "@/lib/types";
+import { deepState, type Report, type Scout } from "@/lib/types";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/kit";
 import FollowButton from "@/components/watch/follow-button";
@@ -50,6 +51,7 @@ export default function Workspace({ scout, report: r }: { scout: Scout; report: 
   const name = r.player.username;
   const coverage = r.playerMoves ? r.scoredMoves! / r.playerMoves : null;
   const puzzles = r.deep?.puzzles.length;
+  const deep = deepState(scout);
 
   return (
     <main className="mx-auto flex w-full max-w-[1250px] flex-col gap-6 px-4 pb-20 md:px-12">
@@ -73,8 +75,12 @@ export default function Workspace({ scout, report: r }: { scout: Scout; report: 
               <Badge tone="mint" title={`${r.deep.engine}, depth ${r.deep.depth}`}>
                 mistakes re-checked at depth {r.deep.depth}: {r.deep.confirmed} of {r.deep.checked} hold
               </Badge>
-            ) : (
+            ) : deep === "working" ? (
               <Badge tone="neutral">re-checking mistakes deeper…</Badge>
+            ) : deep === "failed" ? (
+              <Badge tone="bad">deep check failed</Badge>
+            ) : (
+              <Badge tone="neutral" title="DEEP_DEPTH is 0 on this server">deep check off</Badge>
             )}
           </div>
         </div>
@@ -100,7 +106,7 @@ export default function Workspace({ scout, report: r }: { scout: Scout; report: 
         {tab === "overview" && <Overview report={r} scoutId={scout.id} />}
         {tab === "openings" && <OpeningsLab report={r} scoutId={scout.id} />}
         {tab === "mistakes" && <MistakesLab report={r} scoutId={scout.id} />}
-        {tab === "training" && <Training report={r} />}
+        {tab === "training" && <Training report={r} deep={deep} onRetry={() => api.requestDeep(scout.id).then(() => window.location.reload()).catch(() => {})} />}
         {tab === "plan" && <BattlePlan report={r} scoutId={scout.id} />}
         {tab === "games" && <GamesList scoutId={scout.id} name={name} />}
       </div>
