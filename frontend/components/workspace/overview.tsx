@@ -4,10 +4,13 @@ import type { Report } from "@/lib/types";
 import { Panel, ScoreWithCI, Stat, WDLBar } from "@/components/ui/kit";
 import { Fact, PatternsView, PriorityList, ShareBars, pct, plural, total } from "@/components/report/parts";
 import { useTab } from "./workspace";
+import LineList from "./line-list";
+import { linesToPrepare, strongLines, type LineToPrepare } from "@/lib/tree";
 
 export default function Overview({ report: r }: { report: Report; scoutId: string }) {
   const [, go] = useTab();
   const pick = (gameId: number, ply: number) => go("mistakes", { m: `${gameId}-${ply}` });
+  const openLine = (as: "white" | "black", l: LineToPrepare) => go("openings", { as, line: l.path.map((p) => p.uci!).join(" ") });
   const inReport = (g: number, p: number) => r.mistakes.some((m) => m.gameId === g && m.ply === p);
   const pressureMoves = r.clock.movesUnderPressure;
   const normalMoves = r.clock.movesWithClock - pressureMoves;
@@ -52,14 +55,25 @@ export default function Overview({ report: r }: { report: Report; scoutId: strin
         </Panel>
       )}
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Panel title="Lines to steer into" hint="Opening families they reach and score badly in. Confidence comes from the 95% interval on their score: low means it could easily be luck.">
-          <PriorityList items={r.priorities} empty="No family with 3+ games where they score under 50%." />
-        </Panel>
-        <Panel title="Lines to avoid" hint="Families where they score over 60%.">
-          <PriorityList items={r.avoid} empty="No family with 3+ games where they score over 60%." />
-        </Panel>
-      </div>
+      {r.tree ? (
+        <div className="grid gap-6 md:grid-cols-2">
+          <Panel title="Lines to aim for" hint="Positions they reach in 4+ games and score worse in than the ratings predict. Same ranking as the Openings lab and Battle plan.">
+            <ColourLines report={r} kind="aim" onOpen={openLine} />
+          </Panel>
+          <Panel title="Lines to be careful in" hint="Positions where they score better than the ratings predict.">
+            <ColourLines report={r} kind="careful" onOpen={openLine} />
+          </Panel>
+        </div>
+      ) : (
+        <div className="grid gap-6 md:grid-cols-2">
+          <Panel title="Lines to steer into" hint="Opening families they reach and score badly in. Confidence comes from the 95% interval on their score: low means it could easily be luck.">
+            <PriorityList items={r.priorities} empty="No family with 3+ games where they score under 50%." />
+          </Panel>
+          <Panel title="Lines to avoid" hint="Families where they score over 60%.">
+            <PriorityList items={r.avoid} empty="No family with 3+ games where they score over 60%." />
+          </Panel>
+        </div>
+      )}
 
       <div className="grid gap-6 md:grid-cols-2">
         <Panel title="First move as White">
@@ -114,6 +128,21 @@ export default function Overview({ report: r }: { report: Report; scoutId: strin
         hint="A network trained on Lichess puzzles labels each mistake with the tactic they missed (before their move) and the one they allowed (after it). Labels are model output, calibrated per theme; the multiplier compares with other scouted players.">
         <PatternsView p={r.patterns} onPick={pick} inReport={inReport} />
       </Panel>
+    </div>
+  );
+}
+
+function ColourLines({ report: r, kind, onOpen }: { report: Report; kind: "aim" | "careful"; onOpen: (as: "white" | "black", l: LineToPrepare) => void }) {
+  const pick = kind === "aim" ? linesToPrepare : strongLines;
+  return (
+    <div className="flex flex-col gap-4">
+      {(["black", "white"] as const).map((theirs) => (
+        <div key={theirs}>
+          <p className="mb-1.5 text-xs text-muted">You have {theirs === "black" ? "White" : "Black"} (they have {theirs})</p>
+          <LineList lines={pick(r.tree![theirs], { limit: 3 })} onOpen={(l) => onOpen(theirs, l)}
+            empty={kind === "aim" ? "No line where they do clearly worse than expected." : "No line where they do clearly better than expected."} />
+        </div>
+      ))}
     </div>
   );
 }

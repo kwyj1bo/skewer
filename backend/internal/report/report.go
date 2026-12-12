@@ -377,7 +377,11 @@ func Build(in Input) Result {
 		if white {
 			tree = trees.White
 		}
-		tree.add(g, pts)
+		exp := -1.0
+		if mine := g.WhiteRating + g.BlackRating - opp; opp > 0 && mine > 0 {
+			exp = ExpectedScore(mine, opp)
+		}
+		tree.add(g, pts, exp)
 
 		// Move-by-move judgement.
 		base := sources.BaseSeconds(g.TimeControl) * 100
@@ -722,12 +726,8 @@ func phaseInsight(phases []*PhaseStats) string {
 func insights(rep Report) []string {
 	var out []string
 	name := rep.Player.Username
-	if len(rep.Priorities) > 0 {
-		p := rep.Priorities[0]
-		if p.Confidence != "low" {
-			out = append(out, fmt.Sprintf("Best target: when you have %s, steer into the %s. %s", p.YouPlay, p.Line, p.Reason))
-		}
-	}
+	// Opening recommendations are not insights: the workspace ranks lines
+	// from the opening tree against the rating-expected score, in one place.
 	if fm := rep.Repertoire.FirstMoveAsWhite; len(fm) > 0 && rep.AsWhite.Games >= 10 && fm[0].Share >= 0.8 {
 		out = append(out, fmt.Sprintf("%s opens 1.%s in %.0f%% of White games: you can prepare one line deeply.", name, fm[0].Move, 100*fm[0].Share))
 	}
@@ -763,10 +763,6 @@ func insights(rep Report) []string {
 		if lo, hi := Wilson(p, cv.LosingGames); lo > 0.2 {
 			out = append(out, fmt.Sprintf("Dangerous when worse: saved %d of %d clearly lost games (%.0f–%.0f%%). Do not relax when you are winning.", cv.Saved, cv.LosingGames, 100*lo, 100*hi))
 		}
-	}
-	if len(rep.Avoid) > 0 && rep.Avoid[0].Confidence != "low" {
-		a := rep.Avoid[0]
-		out = append(out, fmt.Sprintf("Avoid the %s when you have %s. %s", a.Line, a.YouPlay, a.Reason))
 	}
 	if out == nil {
 		out = []string{}

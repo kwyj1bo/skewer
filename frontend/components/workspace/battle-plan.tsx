@@ -2,11 +2,12 @@
 
 import type { Report, TreeNode } from "@/lib/types";
 import { score, wilson } from "@/lib/stats";
-import { linesToPrepare, mainLine, movesText, strongLines, type LineToPrepare } from "@/lib/tree";
+import { linesToPrepare, mainLine, movesText, strongLines } from "@/lib/tree";
 import { Badge, Empty, Panel, Segmented, WDLBar } from "@/components/ui/kit";
 import { pct, plural } from "@/components/report/parts";
 import PrepPanel from "@/components/prep/prep-panel";
 import MyRepertoire from "./my-repertoire";
+import LineList from "./line-list";
 import { useTab } from "./workspace";
 
 type Colour = "white" | "black";
@@ -84,10 +85,10 @@ export default function BattlePlan({ report: r, scoutId }: { report: Report; sco
           </div>
 
           <div className="grid gap-6 md:grid-cols-2">
-            <Panel title="3. Aim for" hint="Positions they reach often and score worse in than usual (small samples pulled towards their average).">
+            <Panel title="3. Aim for" hint="Positions they reach often and score worse in than the ratings predict (or than usual, when ratings are missing). Small samples are pulled towards that baseline.">
               <LineList lines={prep} empty="No line with 4+ games where they do worse than usual." onOpen={openLine} />
             </Panel>
-            <Panel title="4. Be careful in" hint="Positions where they score better than usual.">
+            <Panel title="4. Be careful in" hint="Positions where they score better than predicted.">
               <LineList lines={strong} empty="No line with 4+ games where they do better than usual." onOpen={openLine} />
             </Panel>
           </div>
@@ -126,25 +127,6 @@ export default function BattlePlan({ report: r, scoutId }: { report: Report; sco
         </>
       )}
     </div>
-  );
-}
-
-function LineList({ lines, empty, onOpen }: { lines: LineToPrepare[]; empty: string; onOpen: (l: LineToPrepare) => void }) {
-  if (lines.length === 0) return <p className="text-sm text-muted">{empty}</p>;
-  return (
-    <ol className="flex flex-col gap-2 text-sm">
-      {lines.map((l) => (
-        <li key={l.path.map((p) => p.uci).join(" ")}>
-          <button onClick={() => onOpen(l)} className="w-full rounded-lg bg-raised/60 px-3 py-2 text-left hover:bg-raised">
-            <span className="font-semibold">{movesText(l.path.map((p) => p.san!))}</span>
-            <span className="tabular mt-0.5 block text-xs text-soft">
-              {plural(l.games, "game")} · they score {pct(l.score)} <span className="text-faint">({pct(l.low)}–{pct(l.high)})</span> vs {pct(l.baseline)} usually
-              {l.games < 10 && <> · <Badge tone="warn">small sample</Badge></>}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ol>
   );
 }
 

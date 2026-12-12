@@ -11,6 +11,7 @@ import { linesToPrepare, mainLine, movesText, walk, type Path } from "@/lib/tree
 import { Badge, Empty, Panel, ScoreWithCI, Segmented, WDLBar } from "@/components/ui/kit";
 import { OpeningTable, pct } from "@/components/report/parts";
 import { useTab } from "./workspace";
+import LineList from "./line-list";
 
 type Colour = "white" | "black";
 
@@ -131,23 +132,8 @@ export default function OpeningsLab({ report: r, scoutId }: { report: Report; sc
 
       <div className="grid gap-6 md:grid-cols-2">
         <Panel title="Lines to prepare"
-          hint={`Positions ${name} reaches in 4+ games and scores worse in than their ${pct((root.w + root.d / 2) / root.n)} overall with ${theirs}. Ranked by how often they get there × how much worse they do, with small samples pulled towards their overall score.`}>
-          {prep.length === 0 ? <p className="text-sm text-muted">No line with 4+ games where they do worse than usual.</p> : (
-            <ol className="flex flex-col gap-2 text-sm">
-              {prep.map((l) => (
-                <li key={l.path.map((p) => p.uci).join(" ")}>
-                  <button onClick={() => setLine(l.path.map((p) => p.uci!))} className="w-full rounded-lg bg-raised/60 px-3 py-2 text-left hover:bg-raised">
-                    <span className="font-semibold">{movesText(l.path.map((p) => p.san!))}</span>
-                    <span className="mt-0.5 block text-xs text-soft">
-                      {l.games} games ({pct(l.reach)} of their {theirs} games) · they score {pct(l.score)}
-                      <span className="text-faint"> ({pct(l.low)}–{pct(l.high)})</span>
-                      {l.games < 10 && <> · <Badge tone="warn">small sample</Badge></>}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
+          hint={`Positions ${name} reaches in 4+ games and scores worse in than the ratings predict (or than their ${pct((root.w + root.d / 2) / root.n)} with ${theirs}, when ratings are missing). Ranked by how often they get there × the shortfall; small samples are pulled towards the baseline.`}>
+          <LineList lines={prep} theirs={theirs} empty="No line with 4+ games where they do clearly worse than expected." onOpen={(l) => setLine(l.path.map((p) => p.uci!))} />
         </Panel>
         <Panel title="Their main line" hint="The most played move at each step, while it has 3+ games.">
           {main.length === 0 ? <p className="text-sm text-muted">No move repeated in 3+ games.</p> : (

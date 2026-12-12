@@ -29,31 +29,42 @@ export function walk(root: TreeNode, ucis: string[]): Path {
 }
 
 export type LineToPrepare = {
-  path: Path; games: number; reach: number; score: number; low: number; high: number; baseline: number; value: number;
+  path: Path; games: number; reach: number; score: number; low: number; high: number;
+  /** What their score is compared with: the Elo expectation in that line, or their usual score with that colour. */
+  baseline: number; basis: "ratings" | "average"; value: number;
 };
 
 /**
+ * What a line's score should be compared with. When most games in it have
+ * both ratings, it is the score the ratings predict there: a line where they
+ * only met stronger players is not a weakness. Otherwise their usual score.
+ */
+export function lineBaseline(node: TreeNode, average: number): { baseline: number; basis: "ratings" | "average" } {
+  if (node.r && node.e !== undefined && node.r >= 0.8 * node.n) return { baseline: node.e / node.r, basis: "ratings" };
+  return { baseline: average, basis: "average" };
+}
+
+/**
  * Lines worth preparing: positions they reach in at least minGames games and
- * score worse in than they do overall with that colour. Value = how often they
- * get there x how much worse they do, with the score shrunk towards their
- * overall score (k pseudo-games), so two losses do not outrank twenty games.
- * Overlapping lines are dropped: a line is skipped if one already chosen
- * contains it or is contained by it. Lines whose shrunk score is less than
- * minGap below their overall score are left out as noise.
+ * score worse in than expected (see lineBaseline). Value = how often they get
+ * there x the shortfall, with the score shrunk towards the baseline by k
+ * pseudo-games, so two losses do not outrank twenty games. Shortfalls under
+ * minGap (after shrinking) are noise and left out. A line is skipped if one
+ * already chosen contains it or is contained by it.
  */
 export function linesToPrepare(root: TreeNode, { minGames = 4, k = 6, limit = 5, minGap = 0.05 } = {}): LineToPrepare[] {
-  const baseline = score(root.w, root.d, root.l) ?? 0.5;
+  const average = score(root.w, root.d, root.l) ?? 0.5;
   const all: LineToPrepare[] = [];
   const visit = (node: TreeNode, path: Path) => {
     for (const c of node.c ?? []) {
       const p = [...path, c];
       if (c.n >= minGames && p.length >= 2) {
         const s = score(c.w, c.d, c.l)!;
+        const { baseline, basis } = lineBaseline(c, average);
         const shrunk = shrunkScore(c.w, c.d, c.l, baseline, k);
         const [low, high] = wilson(s, c.n);
-        const value = (c.n / root.n) * (baseline - shrunk);
-        // A gap under minGap (after shrinking) is noise, not a weakness.
-        if (baseline - shrunk >= minGap) all.push({ path: p, games: c.n, reach: c.n / root.n, score: s, low, high, baseline, value });
+        const gap = baseline - shrunk;
+        if (gap >= minGap) all.push({ path: p, games: c.n, reach: c.n / root.n, score: s, low, high, baseline, basis, value: (c.n / root.n) * gap });
       }
       visit(c, p);
     }
@@ -85,7 +96,8 @@ export function mainLine(root: TreeNode, minGames = 3): Path {
 
 /** The mirror of linesToPrepare: positions where they score better than usual. */
 export function strongLines(root: TreeNode, { minGames = 4, k = 6, limit = 3 } = {}): LineToPrepare[] {
-  const flipped = (n: TreeNode): TreeNode => ({ ...n, w: n.l, l: n.w, c: n.c?.map(flipped) });
+  // Their opponents' view: wins and losses swap, and so do expected scores.
+  const flipped = (n: TreeNode): TreeNode => ({ ...n, w: n.l, l: n.w, e: n.r !== undefined && n.e !== undefined ? n.r - n.e : undefined, c: n.c?.map(flipped) });
   return linesToPrepare(flipped(root), { minGames, k, limit }).map((l) => {
     const orig = walk(root, l.path.map((p) => p.uci!));
     const last = orig[orig.length - 1];

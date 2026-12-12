@@ -195,6 +195,10 @@ func TestBuildSplitsByRatingGap(t *testing.T) {
 	if r.ByRatingGap[4].Record.Losses != 1 {
 		t.Fatalf("200+ higher should hold the loss: %+v", r.ByRatingGap[4])
 	}
+	// As White: 0.5 expected against the equal opponent, about 0.151 against +300.
+	if w := r.Tree.White; w.Rated != 2 || w.Expected < 0.65 || w.Expected > 0.652 {
+		t.Fatalf("expected score = %v over %d rated games", w.Expected, w.Rated)
+	}
 	if first := r.Tree.White.Children[0].First; first == nil || !first.Equal(g1.PlayedAt) {
 		t.Fatalf("first seen = %v, want %v", first, g1.PlayedAt)
 	}

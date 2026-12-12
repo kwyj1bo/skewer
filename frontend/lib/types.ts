@@ -62,6 +62,8 @@ export type Report = {
 /** A position in the opening tree; counts are games from the scouted player's view. */
 export type TreeNode = {
   san?: string; uci?: string; n: number; w: number; d: number; l: number; last?: string; first?: string; c?: TreeNode[]; g?: number[];
+  /** Sum of rating-expected scores over the r games with both ratings known. */
+  e?: number; r?: number;
 };
 
 export type PuzzleMove = {
