@@ -12,8 +12,16 @@ export default function FollowButton({ playerId, timeClass }: { playerId: number
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.watchlist()
-      .then((r) => setState(r.items.some((it) => it.playerId === playerId) ? "following" : "not"))
+    // Ask who is signed in first: the watchlist answers 401 to visitors,
+    // which would put an error in the console on every report.
+    api.me()
+      .then(({ user }) => {
+        if (!user) {
+          setState("anon");
+          return;
+        }
+        return api.watchlist().then((r) => setState(r.items.some((it) => it.playerId === playerId) ? "following" : "not"));
+      })
       .catch((e) => setState(e instanceof ApiError && e.status === 401 ? "anon" : "not"));
   }, [playerId]);
 
