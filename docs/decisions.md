@@ -61,3 +61,14 @@ The main design choices, the options that were rejected, and why.
 ## Process
 
 **`main` is not touched by the v2 work.** `main` deploys the live site. All v2 work goes through pull requests into the `v2` branch with CI green, and `v2` reaches `main` through one reviewed pull request.
+
+## v3: preparation workspace (December 2026)
+
+- **Two-stage analysis instead of a deeper first pass.** Depth 12 on every position keeps a 100-game scout near one minute on six engines; only the 40 positions a user studies closely are searched again at depth 18 with several lines. Measured: 2.9% of reported mistakes were not confirmed.
+- **Puzzles accept every near-best move.** A position after a mistake often has several winning replies. Calling one of them "the" answer would teach engine preferences, not chess. The margin is Lichess's inaccuracy threshold (0.1).
+- **A manifest per report.** Codex's audit found that mistake patterns were computed from all of a player's stored games, whatever the report's filters. Storing the report's game ids is simpler than re-deriving the set from filters later, and it survives new downloads.
+- **Opening tree inside the report.** A per-position API would be more flexible, but the tree is small (a few hundred nodes) and keeping it in the snapshot means the explorer can never disagree with the report.
+- **Shrinkage for "lines to prepare".** Lines are ranked by reach × (their usual score − shrunk score in the line), with 6 pseudo-games at their usual score and a 5-point floor. Without shrinkage, 2 losses in a rare line ranked above a real weakness over 20 games.
+- **Deterministic battle plan.** The plan is computed from the report. The language-model write-up stays optional and separate, so the core works without an API key and every line traces to a count.
+- **Recent scouts in the browser only.** A server-side "recently scouted" list would publish who is preparing against whom.
+- **Codex as a second engineer.** Codex audited the repository, implemented the queue fencing and the source normalisation fixes in separate worktrees, and reviewed the branch; Claude reviewed and integrated its changes (see the commit history). Two disagreements were settled by tests.

@@ -159,3 +159,14 @@ uv run python -m skewer_assistant.evaluate --out eval/results-fake.json
 | Moves in answers that are legal | 1.00 |
 
 With `ANTHROPIC_API_KEY` set, the same command runs against Claude and also reports tokens and latency.
+
+## Scout throughput and the deep check (v3)
+
+Apple M5 (10 cores, 24 GB), Stockfish 19, `BATCH_ENGINES=6`, `ANALYSIS_DEPTH=12`, `DEEP_DEPTH=18`, 32 MB hash per engine. Measured with a script that creates a scout and polls `GET /api/scouts/{id}` every 2 s.
+
+| Scout | Positions | Searched | Report ready | Deep check done |
+|---|---|---|---|---|
+| Chess.com danielnaroditsky, blitz, 100 games | 9,033 | 8,676 | 69.4 s | 89.8 s (21.2 s of search, 40 mistakes, 29 puzzles) |
+| Lichess Fins, blitz, 100 games | 6,597 | 18 (the rest had Lichess evaluations or were cached) | 22.2 s | 45.0 s |
+
+Deep check over the five reports that existed before it (hikaru 300, M4rpheus 100, EricRosen 50, DrNykterstein 50, kwyj1bo 6 games): 174 mistakes searched again, 169 confirmed, 5 refuted (2.9%), 98 puzzles, 17–55 s per report. Running it again made no engine searches (all from `position_lines`).

@@ -140,3 +140,21 @@ flowchart LR
 ## Deployment
 
 `docker-compose.yml` runs Postgres (pgvector), the API, the Go worker, the ML worker and the assistant. The frontend deploys to Vercel and proxies `/api` and `/assistant` to the back end. The API scales out behind a load balancer because sessions and queue state live in Postgres. Workers scale by running more copies.
+
+## The deep check and puzzles
+
+`scout.deep` is queued in the same transaction that finishes a report. It reads the report's mistakes and, for each one:
+
+1. searches the position before the move (1 line) and the position after it (3 lines) at `DEEP_DEPTH` (18);
+2. re-judges the move from those two searches. If the mover's winning chances drop by less than the mistake threshold, the mistake is listed under `deep.refuted` and the Mistakes lab hides it by default;
+3. for a confirmed mistake whose best reply leaves the other side clearly better (winning chances ≥ 0.3), builds a puzzle from the position after the move. Every line within 0.1 winning chances of the best is a solution; lines further away are kept as "lets them off" feedback. In the browser, any other move is judged by a fresh search with the same margin.
+
+Results are written with `jsonb_set(report, '{deep}', …)`, so the job never overwrites the `patterns` key that the ML worker writes. Multi-line results are cached in `position_lines`, keyed by position hash, depth, number of lines and the engine name read from the UCI handshake: a deeper search or a new Stockfish version never reuses an answer computed under other settings.
+
+## Report manifest and opening tree
+
+`scout_games` lists the exact games behind each report. Patterns, the practice book (`/api/players/{id}/moves?scout=`) and the Games view read only those games. `report.tree` holds the player's opening tree per colour (16 plies, lines from 2+ games, W/D/L from the player's side, newest date and example game ids per node). The Openings lab and Battle plan work from it in the browser, so they need no extra requests and always agree with the report.
+
+## Queue safety
+
+Each claim gets a fresh `claim` token. Heartbeats, completion, retry, requeue and dead-lettering are conditional on `(id, claim, status = 'running')`; a worker that lost its lease stops its handler and cannot change the new claim. Each job has a deadline (30 minutes, `scout.deep` 10). When `scout.fetch` or `scout.analyse` is dead-lettered, the scout is marked failed. `run_after` is set from the database clock, the same clock the claim query compares with.
