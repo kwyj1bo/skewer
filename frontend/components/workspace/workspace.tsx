@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import { rememberScout } from "@/lib/recent";
 import type { Report, Scout } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/kit";
@@ -42,6 +43,9 @@ export function useTab(): [TabId, (t: TabId, extra?: Record<string, string>) => 
 
 export default function Workspace({ scout, report: r }: { scout: Scout; report: Report }) {
   const [tab, go] = useTab();
+  useEffect(() => {
+    rememberScout({ id: scout.id, username: r.player.username, platform: r.player.platform, timeClass: r.timeClass, games: r.gamesAnalysed, at: new Date().toISOString() });
+  }, [scout.id, r.player.username, r.player.platform, r.timeClass, r.gamesAnalysed]);
   const rating = r.player.ratings?.[r.timeClass];
   const name = r.player.username;
   const coverage = r.playerMoves ? r.scoredMoves! / r.playerMoves : null;

@@ -30,6 +30,9 @@ export default function BattlePlan({ report: r, scoutId }: { report: Report; sco
   const main = root ? mainLine(root) : [];
   const puzzles = (r.deep?.puzzles ?? []).filter((p) => p.solverColor === you);
   const families = (theirs === "white" ? r.openingsAsWhite : r.openingsAsBlack).slice(0, 5);
+  // Insights about the other colour ("when you have black") do not apply to this game.
+  const habits = r.insights.filter((s) => !s.includes(`when you have ${theirs}`) && !s.includes(`you have ${theirs}, steer`));
+  const conversionSaid = habits.some((s) => s.startsWith("Dangerous when worse") || s.startsWith("Struggles to convert"));
 
   return (
     <div className="flex flex-col gap-6 print:gap-3">
@@ -90,9 +93,9 @@ export default function BattlePlan({ report: r, scoutId }: { report: Report; sco
 
           <Panel title="5. Their habits" hint="Findings that pass the report's sample-size checks, with the numbers behind them.">
             <ul className="flex flex-col gap-2 text-sm">
-              {r.insights.map((s) => <li key={s} className="flex gap-3"><span aria-hidden className="text-mint">▸</span>{s}</li>)}
-              {r.insights.length === 0 && <li className="text-muted">No habit passes the checks with this many games.</li>}
-              {r.conversion.winningGames >= 5 && (
+              {habits.map((s) => <li key={s} className="flex gap-3"><span aria-hidden className="text-mint">▸</span>{s}</li>)}
+              {habits.length === 0 && <li className="text-muted">No habit passes the checks with this many games.</li>}
+              {r.conversion.winningGames >= 5 && !conversionSaid && (
                 <li className="flex gap-3"><span aria-hidden className="text-mint">▸</span>
                   When clearly winning they won {r.conversion.converted} of {r.conversion.winningGames}; when clearly losing they saved {r.conversion.saved} of {r.conversion.losingGames}.
                 </li>
