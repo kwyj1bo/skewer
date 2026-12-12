@@ -46,7 +46,7 @@ export default function GamesList({ scoutId, name }: { scoutId: string; name: st
         <span className="tabular text-xs text-muted">{rows.length} of {games.length}</span>
         {rows.length > 0 && <a href={`/api/scouts/${scoutId}/pgn${rows.length < games.length ? `?ids=${rows.slice(0, 500).map((g) => g.id).join(",")}` : ""}`}
           className="rounded-md border border-line px-3 py-1 text-xs font-semibold text-soft hover:text-fg" download>
-          PGN ({rows.length})
+          {rows.length > 500 ? "PGN (first 500)" : `PGN (${rows.length})`}
         </a>}
       </div>
       <div className="overflow-x-auto rounded-xl border border-line">

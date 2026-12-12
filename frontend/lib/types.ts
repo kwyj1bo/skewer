@@ -64,6 +64,8 @@ export type TreeNode = {
   san?: string; uci?: string; n: number; w: number; d: number; l: number; last?: string; first?: string; c?: TreeNode[]; g?: number[];
   /** Sum of rating-expected scores over the r games with both ratings known. */
   e?: number; r?: number;
+  /** The player's real points over the same r rated games. */
+  rp?: number;
 };
 
 export type PuzzleMove = {
@@ -115,6 +117,10 @@ export function deepState(s: Scout): DeepState {
   const job = s.enrichment?.["scout.deep"];
   if (job === "dead") return "failed";
   if (job === "done") return "failed"; // finished without writing a result
+  // deep is null but no job exists (never queued, or reaped): nothing will
+  // arrive unless it is queued again. Reports from before the deep check
+  // (deep undefined) have it queued automatically by useScout.
+  if (!job && s.report?.deep === null) return "failed";
   return "working";
 }
 

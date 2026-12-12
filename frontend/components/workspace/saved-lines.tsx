@@ -37,7 +37,8 @@ export function SavedLines({ playerId, opponent, theirs, onOpen }: {
   const [all, setAll] = useState<SavedLine[]>(() => readLines(playerId));
   const lines = all.filter((l) => l.theirs === theirs);
   const remove = (id: string) => {
-    const next = all.filter((l) => l.id !== id);
+    // Read storage again: another tab may have saved lines since this list loaded.
+    const next = readLines(playerId).filter((l) => l.id !== id);
     writeLines(playerId, next);
     setAll(next);
   };

@@ -191,25 +191,25 @@ type Priority struct {
 }
 
 type Report struct {
-	Version       int            `json:"version"`
-	GeneratedAt   time.Time      `json:"generatedAt"`
-	Player        store.Player   `json:"player"`
-	TimeClass     string         `json:"timeClass"`
-	GamesAnalysed int            `json:"gamesAnalysed"`
-	GamesWithEval int            `json:"gamesWithEval"`
+	Version       int          `json:"version"`
+	GeneratedAt   time.Time    `json:"generatedAt"`
+	Player        store.Player `json:"player"`
+	TimeClass     string       `json:"timeClass"`
+	GamesAnalysed int          `json:"gamesAnalysed"`
+	GamesWithEval int          `json:"gamesWithEval"`
 	// Coverage: the player's moves, and how many had engine scores on both
 	// sides of the move. Judged numbers only describe the scored moves.
-	PlayerMoves int `json:"playerMoves"`
-	ScoredMoves int `json:"scoredMoves"`
-	From          *time.Time     `json:"from,omitempty"`
-	To            *time.Time     `json:"to,omitempty"`
-	Overall       Record         `json:"overall"`
-	AsWhite       Record         `json:"asWhite"`
-	AsBlack       Record         `json:"asBlack"`
-	AvgOppRating  int            `json:"avgOpponentRating"`
+	PlayerMoves  int        `json:"playerMoves"`
+	ScoredMoves  int        `json:"scoredMoves"`
+	From         *time.Time `json:"from,omitempty"`
+	To           *time.Time `json:"to,omitempty"`
+	Overall      Record     `json:"overall"`
+	AsWhite      Record     `json:"asWhite"`
+	AsBlack      Record     `json:"asBlack"`
+	AvgOppRating int        `json:"avgOpponentRating"`
 	// ByRatingGap splits results by the opponent's rating minus the player's
 	// (both at the time of the game).
-	ByRatingGap []GapRecord `json:"byRatingGap"`
+	ByRatingGap   []GapRecord    `json:"byRatingGap"`
 	Accuracy      *float64       `json:"accuracy,omitempty"`
 	OpeningsWhite []*OpeningLine `json:"openingsAsWhite"`
 	OpeningsBlack []*OpeningLine `json:"openingsAsBlack"`
@@ -225,9 +225,9 @@ type Report struct {
 	// Tree is the opening tree of the report's games, one per colour the
 	// player had: every line reached in at least TreeMinGames games, up to
 	// TreePlies plies. Both sides' moves are in it.
-	Tree *Trees `json:"tree,omitempty"`
-	Patterns      any            `json:"patterns"` // null until the ML worker (ml.patterns) fills it in
-	Deep          any            `json:"deep"`     // null until the scout.deep job fills it in
+	Tree     *Trees `json:"tree,omitempty"`
+	Patterns any    `json:"patterns"` // null until the ML worker (ml.patterns) fills it in
+	Deep     any    `json:"deep"`     // null until the scout.deep job fills it in
 }
 
 // Result is the report plus the judged moves to store.

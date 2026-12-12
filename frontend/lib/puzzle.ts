@@ -3,6 +3,7 @@
 // is judged by a fresh search with the same margin, so a puzzle never insists
 // on one move when several are just as good.
 import type { Puzzle } from "./types";
+import { pgnComment, pgnTag } from "./pgn";
 
 export const SOLUTION_MARGIN = 0.1; // keep in sync with scout.SolutionMargin
 
@@ -60,14 +61,14 @@ export function puzzlesToPGN(puzzles: Puzzle[], opponent: string): string {
       else if (i === 0) parts.push(`${n}...`);
       parts.push(san);
     });
-    const comment = `{${opponent} played ${p.moveNumber}${p.theirMove}. Solutions: ${p.solutions.map((s) => s.san).join(", ")}.}`;
+    const comment = pgnComment(`${opponent} played ${p.moveNumber}${p.theirMove}. Solutions: ${p.solutions.map((s) => s.san).join(", ")}.`);
     const fen = p.fen.split(" ").length === 4 ? `${p.fen} 0 ${moveNo}` : p.fen;
     return [
-      `[Event "Skewer puzzle: ${opponent}"]`,
-      `[Site "${p.gameUrl}"]`,
-      `[Result "*"]`,
-      `[SetUp "1"]`,
-      `[FEN "${fen}"]`,
+      pgnTag("Event", `Skewer puzzle: ${opponent}`),
+      pgnTag("Site", p.gameUrl),
+      pgnTag("Result", "*"),
+      pgnTag("SetUp", "1"),
+      pgnTag("FEN", fen),
       "",
       `${comment} ${parts.join(" ")} *`,
       "",

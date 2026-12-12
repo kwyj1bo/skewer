@@ -8,3 +8,11 @@ describe("linesToPGN", () => {
     expect(pgn).toContain("{main test} 1. e4 c5 2. Nf3 *");
   });
 });
+
+describe("PGN escaping", () => {
+  it("escapes tags and strips braces from comments", () => {
+    const pgn = linesToPGN([{ id: "b", theirs: "white", ucis: ["e2e4"], sans: ["e4"], note: "a}b{c", at: "" }], 'Bad "name" \\ }');
+    expect(pgn).toContain('[Event "Skewer prep: Bad \\"name\\" \\\\ } has white"]');
+    expect(pgn).toContain("{abc} 1. e4 *");
+  });
+});

@@ -25,23 +25,26 @@ type Trees struct {
 // TreeNode is a position reached by a sequence of moves from the start. The
 // counts are games that reached it, scored from the player's point of view.
 type TreeNode struct {
-	SAN      string      `json:"san,omitempty"` // the move that led here (empty at the root)
-	UCI      string      `json:"uci,omitempty"`
-	Games    int         `json:"n"`
-	Wins     int         `json:"w"`
-	Draws    int         `json:"d"`
-	Losses   int         `json:"l"`
+	SAN    string `json:"san,omitempty"` // the move that led here (empty at the root)
+	UCI    string `json:"uci,omitempty"`
+	Games  int    `json:"n"`
+	Wins   int    `json:"w"`
+	Draws  int    `json:"d"`
+	Losses int    `json:"l"`
 	// Expected is the sum, over games with both ratings known (Rated), of the
 	// score the rating difference predicts (Elo formula). Comparing the real
 	// score with it separates "weak in this line" from "met stronger players
 	// in this line".
 	Expected float64 `json:"e"`
 	Rated    int     `json:"r"`
-	Last     *time.Time  `json:"last,omitempty"`  // newest game that reached it
-	First    *time.Time  `json:"first,omitempty"` // oldest game that reached it
-	Children []*TreeNode `json:"c,omitempty"`
-	GameIDs  []int64     `json:"g,omitempty"` // up to 5 newest games, for "show me a game"
-	index    map[string]*TreeNode
+	// RatedPoints is the player's real score over the same Rated games, so
+	// the comparison with Expected uses one population.
+	RatedPoints float64     `json:"rp"`
+	Last        *time.Time  `json:"last,omitempty"`  // newest game that reached it
+	First       *time.Time  `json:"first,omitempty"` // oldest game that reached it
+	Children    []*TreeNode `json:"c,omitempty"`
+	GameIDs     []int64     `json:"g,omitempty"` // up to 5 newest games, for "show me a game"
+	index       map[string]*TreeNode
 }
 
 func newTreeNode() *TreeNode { return &TreeNode{index: map[string]*TreeNode{}} }
@@ -51,6 +54,7 @@ func (t *TreeNode) count(pts float64, g store.Game, exp float64) {
 	if exp >= 0 {
 		t.Expected += exp
 		t.Rated++
+		t.RatedPoints += pts
 	}
 	switch pts {
 	case 1:

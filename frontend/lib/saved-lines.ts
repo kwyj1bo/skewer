@@ -1,5 +1,6 @@
 // Lines a user saves while preparing, per opponent, in this browser only.
 import { movesText } from "./tree";
+import { pgnComment, pgnTag } from "./pgn";
 
 export type SavedLine = { id: string; theirs: "white" | "black"; ucis: string[]; sans: string[]; note: string; at: string };
 
@@ -23,10 +24,10 @@ export function writeLines(playerId: number, lines: SavedLine[]) {
 /** Saved lines as PGN from the initial position, the note as a comment. */
 export function linesToPGN(lines: SavedLine[], opponent: string): string {
   return lines.map((l) => [
-    `[Event "Skewer prep: ${opponent} has ${l.theirs}"]`,
-    `[Result "*"]`,
+    pgnTag("Event", `Skewer prep: ${opponent} has ${l.theirs}`),
+    pgnTag("Result", "*"),
     "",
-    `${l.note ? `{${l.note.replace(/[{}]/g, "")}} ` : ""}${movesText(l.sans).replace(/(\d+)\./g, "$1. ")} *`,
+    `${l.note ? `${pgnComment(l.note)} ` : ""}${movesText(l.sans).replace(/(\d+)\./g, "$1. ")} *`,
     "",
   ].join("\n")).join("\n");
 }

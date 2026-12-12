@@ -80,14 +80,24 @@ describe("rating-expected baseline", () => {
   it("does not flag a line where they only met much stronger players", () => {
     // 2 wins of 8 in 1.e4 c5, but every opponent there was far stronger:
     // the ratings predicted about 15% (e = 1.2 over 8 rated games).
-    const r: TreeNode = { n: 20, w: 14, d: 0, l: 6, e: 10, r: 20, c: [{ san: "e4", uci: "e2e4", n: 20, w: 14, d: 0, l: 6, e: 10, r: 20, c: [
-      { san: "c5", uci: "c7c5", n: 8, w: 2, d: 0, l: 6, e: 1.2, r: 8 },
-      { san: "e5", uci: "e7e5", n: 8, w: 2, d: 0, l: 6, e: 6, r: 8 },
+    const r: TreeNode = { n: 20, w: 14, d: 0, l: 6, e: 10, r: 20, rp: 14, c: [{ san: "e4", uci: "e2e4", n: 20, w: 14, d: 0, l: 6, e: 10, r: 20, rp: 14, c: [
+      { san: "c5", uci: "c7c5", n: 8, w: 2, d: 0, l: 6, e: 1.2, r: 8, rp: 2 },
+      { san: "e5", uci: "e7e5", n: 8, w: 2, d: 0, l: 6, e: 6, r: 8, rp: 2 },
     ] }] };
     const lines = linesToPrepare(r);
     // Only 1...e5 is a weakness: 25% where the ratings predicted 75%.
     expect(lines.map((l) => l.path.map((p) => p.san).join(" "))).toEqual(["e4 e5"]);
     expect(lines[0].basis).toBe("ratings");
     expect(lines[0].baseline).toBeCloseTo(0.75);
+  });
+});
+
+describe("one population", () => {
+  it("compares rated games with their own expectation, ignoring unrated losses", () => {
+    // 10 games in the line: 8 rated with 6 points against 6 expected, plus 2
+    // unrated losses. On the rated games they did exactly as expected.
+    const line: TreeNode = { san: "e5", uci: "e7e5", n: 10, w: 6, d: 0, l: 4, e: 6, r: 8, rp: 6 };
+    const r: TreeNode = { n: 10, w: 6, d: 0, l: 4, e: 6, r: 8, rp: 6, c: [{ san: "e4", uci: "e2e4", n: 10, w: 6, d: 0, l: 4, e: 6, r: 8, rp: 6, c: [line] }] };
+    expect(linesToPrepare(r)).toEqual([]);
   });
 });

@@ -2,7 +2,7 @@
 // from the report (backend/internal/report/tree.go): counts are games, and
 // W/D/L are from the scouted player's side.
 import type { TreeNode } from "./types";
-import { score, shrunkScore, wilson } from "./stats";
+import { score, wilson } from "./stats";
 
 export type Path = TreeNode[]; // from the root's child down to the current node
 
@@ -40,8 +40,23 @@ export type LineToPrepare = {
  * only met stronger players is not a weakness. Otherwise their usual score.
  */
 export function lineBaseline(node: TreeNode, average: number): { baseline: number; basis: "ratings" | "average" } {
-  if (node.r && node.e !== undefined && node.r >= 0.8 * node.n) return { baseline: node.e / node.r, basis: "ratings" };
+  if (ratedSample(node)) return { baseline: node.e! / node.r!, basis: "ratings" };
   return { baseline: average, basis: "average" };
+}
+
+/** True when the line's rated games are a usable sample (80%+ of its games, with points recorded). */
+function ratedSample(node: TreeNode): boolean {
+  return !!node.r && node.e !== undefined && node.rp !== undefined && node.r >= 0.8 * node.n;
+}
+
+/**
+ * The games a line is judged on, as points and count. With a rating baseline
+ * these are the rated games only, the same population the expectation
+ * covers; otherwise all games.
+ */
+function sample(node: TreeNode): { points: number; n: number } {
+  if (ratedSample(node)) return { points: node.rp!, n: node.r! };
+  return { points: node.w + node.d / 2, n: node.n };
 }
 
 /**
@@ -59,12 +74,13 @@ export function linesToPrepare(root: TreeNode, { minGames = 4, k = 6, limit = 5,
     for (const c of node.c ?? []) {
       const p = [...path, c];
       if (c.n >= minGames && p.length >= 2) {
-        const s = score(c.w, c.d, c.l)!;
         const { baseline, basis } = lineBaseline(c, average);
-        const shrunk = shrunkScore(c.w, c.d, c.l, baseline, k);
-        const [low, high] = wilson(s, c.n);
+        const { points, n } = sample(c);
+        const s = points / n;
+        const shrunk = (points + k * baseline) / (n + k);
+        const [low, high] = wilson(s, n);
         const gap = baseline - shrunk;
-        if (gap >= minGap) all.push({ path: p, games: c.n, reach: c.n / root.n, score: s, low, high, baseline, basis, value: (c.n / root.n) * gap });
+        if (gap >= minGap) all.push({ path: p, games: n, reach: c.n / root.n, score: s, low, high, baseline, basis, value: (c.n / root.n) * gap });
       }
       visit(c, p);
     }
@@ -97,12 +113,18 @@ export function mainLine(root: TreeNode, minGames = 3): Path {
 /** The mirror of linesToPrepare: positions where they score better than usual. */
 export function strongLines(root: TreeNode, { minGames = 4, k = 6, limit = 3 } = {}): LineToPrepare[] {
   // Their opponents' view: wins and losses swap, and so do expected scores.
-  const flipped = (n: TreeNode): TreeNode => ({ ...n, w: n.l, l: n.w, e: n.r !== undefined && n.e !== undefined ? n.r - n.e : undefined, c: n.c?.map(flipped) });
+  const flipped = (n: TreeNode): TreeNode => ({
+    ...n, w: n.l, l: n.w,
+    e: n.r !== undefined && n.e !== undefined ? n.r - n.e : undefined,
+    rp: n.r !== undefined && n.rp !== undefined ? n.r - n.rp : undefined,
+    c: n.c?.map(flipped),
+  });
   return linesToPrepare(flipped(root), { minGames, k, limit }).map((l) => {
     const orig = walk(root, l.path.map((p) => p.uci!));
     const last = orig[orig.length - 1];
-    const s = (last.w + last.d / 2) / last.n;
-    const [low, high] = wilson(s, last.n);
+    const { points, n } = sample(last);
+    const s = points / n;
+    const [low, high] = wilson(s, n);
     return { ...l, path: orig, score: s, low, high, baseline: 1 - l.baseline };
   });
 }
