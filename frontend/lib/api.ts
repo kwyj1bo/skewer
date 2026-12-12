@@ -24,9 +24,10 @@ export const api = {
   scout: (id: string, signal?: AbortSignal) => call<Scout>(`/api/scouts/${id}`, { signal }),
   scoutGames: (id: string, signal?: AbortSignal) => call<{ games: ScoutGame[] }>(`/api/scouts/${id}/games`, { signal }),
   requestDeep: (id: string) => call<{ queued: boolean; done?: boolean }>(`/api/scouts/${id}/deep`, { method: "POST" }),
-  book: (playerId: number, fen: string, timeClass?: string) => {
+  book: (playerId: number, fen: string, timeClass?: string, scoutId?: string) => {
     const q = new URLSearchParams({ fen });
     if (timeClass && timeClass !== "all") q.set("timeClass", timeClass);
+    if (scoutId) q.set("scout", scoutId);
     return call<{ total: number; moves: BookMove[] }>(`/api/players/${playerId}/moves?${q}`);
   },
   bot: (playerId: number, timeClass?: string) =>

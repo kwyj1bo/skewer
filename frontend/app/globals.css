@@ -40,7 +40,7 @@ body {
 	background: #182527;
 }
 
-@keyframes page-rise-in {
+@keyframes {
 	from {
 		opacity: 0;
 		transform: translateY(88px);
@@ -51,12 +51,12 @@ body {
 	}
 }
 
-.page-rise-in {
-	animation: page-rise-in 1200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.{
+	animation: 1200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.page-rise-in {
+	.{
 		animation: none;
 	}
 }

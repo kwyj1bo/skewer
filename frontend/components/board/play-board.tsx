@@ -16,6 +16,8 @@ export type Opponent = {
   /** The colour the scouted player has on this board. */
   color: "white" | "black";
   timeClass?: string;
+  /** When set, their book is limited to the games of this report. */
+  scoutId?: string;
 };
 
 type Node = { fen: string; san?: string; uci?: string; by?: "you" | "book" | "bot" | "engine" };
@@ -106,7 +108,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   useEffect(() => {
     if (!opponent) return;
     let live = true;
-    api.book(opponent.playerId, fen, opponent.timeClass)
+    api.book(opponent.playerId, fen, opponent.timeClass, opponent.scoutId)
       .then((r) => live && setBook({ fen, moves: r.moves, total: r.total }))
       .catch(() => live && setBook({ fen, moves: [], total: 0 }));
     return () => { live = false; };
@@ -287,13 +289,13 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             <NavButton label="Next move" disabled={atEnd} onClick={() => setCursor((c) => Math.min(line.length - 1, c + 1))}>▶</NavButton>
             <NavButton label="Last move" disabled={atEnd} onClick={() => setCursor(line.length - 1)}>⏭</NavButton>
             <NavButton label="Flip board" onClick={() => setFlipped((f) => !f)}>⇅</NavButton>
-            <span className="ml-auto font-mono text-sm text-[#cfe0dc]">
+            <span className="ml-auto font-mono text-sm text-soft">
               {gameOver ? describeEnd(game) : showEngine && top ? formatEval(top.cp, top.mate) : ""}
             </span>
           </div>
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-3 text-sm text-[#cfe0dc]">
+        <aside className="flex min-w-0 flex-col gap-3 text-sm text-soft">
           <Panel>
             <div className="flex flex-wrap items-center gap-2">
               {opponent ? (
@@ -304,10 +306,10 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
                   </Segment>
                 </div>
               ) : (
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">Analysis</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted">Analysis</span>
               )}
               <button onClick={() => { setLine([{ fen: start }]); setCursor(0); setStatus(""); }}
-                className="ml-auto rounded-full px-3 py-1 text-xs font-semibold text-[#8fb3aa] hover:bg-[#20302f] hover:text-[#cfe0dc]">
+                className="ml-auto rounded-full px-3 py-1 text-xs font-semibold text-muted hover:bg-raised hover:text-soft">
                 Reset
               </button>
             </div>
@@ -316,7 +318,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
               <Toggle on={showHuman} onClick={() => setShowHuman((v) => !v)}>Human view</Toggle>
             </div>
             {(status || thinking) && (
-              <p className="mt-3 rounded-md bg-[#16211f] px-3 py-2 text-[#e9f3f0]">
+              <p className="mt-3 rounded-md bg-[#16211f] px-3 py-2 text-fg">
                 {thinking ? `${opponent?.username} is thinking…` : status}
               </p>
             )}
@@ -326,16 +328,16 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
           {opponent && (
             <Panel title={`${opponent.username}'s choices here`}>
               {turn !== opponent.color ? (
-                <p className="text-[#8fb3aa]">Your move. Their replies from real games show up after it.</p>
+                <p className="text-muted">Your move. Their replies from real games show up after it.</p>
               ) : bookMoves.length === 0 ? (
-                <p className="text-[#8fb3aa]">They never reached this position in the scouted games.</p>
+                <p className="text-muted">They never reached this position in the scouted games.</p>
               ) : (
                 <table className="w-full">
                   <tbody>
                     {bookMoves.slice(0, 6).map((m) => (
-                      <tr key={m.uci} className="border-b border-[#2a3c3b] last:border-0">
+                      <tr key={m.uci} className="border-b border-line last:border-0">
                         <td className="py-1 font-semibold text-[#eef2f1]">
-                          <button disabled={mode === "play"} onClick={() => push(m.uci, "book")} className="hover:text-[#1dd5a0] disabled:hover:text-inherit">{m.san}</button>
+                          <button disabled={mode === "play"} onClick={() => push(m.uci, "book")} className="hover:text-mint disabled:hover:text-inherit">{m.san}</button>
                         </td>
                         <td className="py-1 text-right">{m.count} {m.count === 1 ? "game" : "games"}</td>
                         <td className="py-1 text-right">{Math.round(m.score * 100)}% score</td>
@@ -349,33 +351,33 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
 
           <Panel title="Moves">
             {rows.length === 0 ? (
-              <p className="text-[#6f918a]">Move a piece to start. ← and → step through the line.</p>
+              <p className="text-faint">Move a piece to start. ← and → step through the line.</p>
             ) : (
               <ol className="grid max-h-56 grid-cols-[2.5rem_1fr_1fr] overflow-y-auto font-mono text-[13px]">
                 {rows.map((r) => (
                   <li key={r.no} className="contents">
-                    <span className="py-0.5 text-[#6f918a]">{r.no}.</span>
+                    <span className="py-0.5 text-faint">{r.no}.</span>
                     {[r.white, r.black].map((ply, k) => ply ? (
                       <button key={k} onClick={() => setCursor(ply.index)}
-                        className={`justify-self-start rounded px-1.5 py-0.5 text-left ${cursor === ply.index ? "bg-[#1dd5a0] text-[#07272e]" : "hover:bg-[#20302f]"} ${ply.node.by === "book" ? "underline decoration-[#1dd5a0]/60 underline-offset-2" : ""}`}>
+                        className={`justify-self-start rounded px-1.5 py-0.5 text-left ${cursor === ply.index ? "bg-mint text-on-mint" : "hover:bg-raised"} ${ply.node.by === "book" ? "underline decoration-mint/60 underline-offset-2" : ""}`}>
                         {ply.node.san}
                       </button>
-                    ) : <span key={k} className="px-1.5 py-0.5 text-[#6f918a]">{k === 0 ? "…" : ""}</span>)}
+                    ) : <span key={k} className="px-1.5 py-0.5 text-faint">{k === 0 ? "…" : ""}</span>)}
                   </li>
                 ))}
               </ol>
             )}
-            {opponent && <p className="mt-2 text-xs text-[#6f918a]">Underlined moves came from {opponent.username}&apos;s real games.</p>}
+            {opponent && <p className="mt-2 text-xs text-faint">Underlined moves came from {opponent.username}&apos;s real games.</p>}
           </Panel>
 
           {showEngine && (
             <Panel title="Engine" aside={top ? `depth ${top.depth}` : undefined}>
-              {lines.length === 0 && !gameOver && <p className="text-[#8fb3aa]">Analysing…</p>}
+              {lines.length === 0 && !gameOver && <p className="text-muted">Analysing…</p>}
               <ul className="space-y-1">
                 {lines.map((l, i) => (
                   <li key={`${i}-${l.move}`} className="flex gap-3">
                     <span className="w-12 shrink-0 font-mono font-semibold text-[#eef2f1]">{formatEval(l.cp, l.mate)}</span>
-                    <button className="truncate text-left font-mono text-[13px] hover:text-[#1dd5a0]" onClick={() => mode === "analyse" && push(l.move, "you")}
+                    <button className="truncate text-left font-mono text-[13px] hover:text-mint" onClick={() => mode === "analyse" && push(l.move, "you")}
                       title={mode === "analyse" ? "Play this move" : undefined}>
                       {(l.pvSan ?? [l.san]).slice(0, 8).join(" ")}
                     </button>
@@ -389,7 +391,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             <Panel title={`Human view: ${modelLabel}`} aside={!opponent ? (
               <span className="flex gap-1 normal-case">
                 {BANDS.map((b) => (
-                  <button key={b} onClick={() => setBand(b)} className={`rounded px-1.5 ${band === b ? "bg-[#1dd5a0] text-[#07272e]" : "bg-[#16211f]"}`}>{b}</button>
+                  <button key={b} onClick={() => setBand(b)} className={`rounded px-1.5 ${band === b ? "bg-mint text-on-mint" : "bg-[#16211f]"}`}>{b}</button>
                 ))}
               </span>
             ) : undefined}>
@@ -399,15 +401,15 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
                   <ul className="mt-2 space-y-0.5">
                     {humanPred.moves.slice(0, 4).map((m) => (
                       <li key={uciOf(m.move)} className="flex items-center gap-2">
-                        <button className="w-14 text-left font-mono font-semibold text-[#eef2f1] hover:text-[#1dd5a0]" onClick={() => mode === "analyse" && push(uciOf(m.move), "you")}>{m.move.san}</button>
-                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#16211f]"><span className="block h-full bg-[#8fb3aa]" style={{ width: `${m.p * 100}%` }} /></span>
+                        <button className="w-14 text-left font-mono font-semibold text-[#eef2f1] hover:text-mint" onClick={() => mode === "analyse" && push(uciOf(m.move), "you")}>{m.move.san}</button>
+                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#16211f]"><span className="block h-full bg-muted" style={{ width: `${m.p * 100}%` }} /></span>
                         <span className="w-10 text-right text-xs">{Math.round(m.p * 100)}%</span>
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-2 text-xs text-[#6f918a]">Moves this kind of player tends to choose, and how games from here usually end. Not the engine&apos;s opinion.</p>
+                  <p className="mt-2 text-xs text-faint">Moves this kind of player tends to choose, and how games from here usually end. Not the engine&apos;s opinion.</p>
                 </>
-              ) : !gameOver && <p className="text-[#8fb3aa]">Loading model…</p>}
+              ) : !gameOver && <p className="text-muted">Loading model…</p>}
             </Panel>
           )}
 
@@ -438,11 +440,11 @@ function moveRows(start: string, line: Node[]): { no: number; white?: Ply; black
 
 function Panel({ title, aside, children }: { title?: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-lg border border-[#20302f] bg-[#1a2726] p-3">
+    <section className="rounded-lg border border-raised bg-[#1a2726] p-3">
       {title && (
-        <h3 className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">
+        <h3 className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted">
           <span className="truncate">{title}</span>
-          {aside && <span className="shrink-0 font-normal normal-case text-[#6f918a]">{aside}</span>}
+          {aside && <span className="shrink-0 font-normal normal-case text-faint">{aside}</span>}
         </h3>
       )}
       {children}
@@ -453,7 +455,7 @@ function Panel({ title, aside, children }: { title?: string; aside?: React.React
 function Segment({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button onClick={onClick}
-      className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${active ? "bg-[#1dd5a0] text-[#07272e]" : "text-[#cfe0dc] hover:text-white"}`}>
+      className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${active ? "bg-mint text-on-mint" : "text-soft hover:text-white"}`}>
       {children}
     </button>
   );
@@ -461,8 +463,8 @@ function Segment({ active, onClick, children }: { active: boolean; onClick: () =
 
 function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button role="switch" aria-checked={on} onClick={onClick} className="flex items-center gap-2 text-[#cfe0dc]">
-      <span className={`relative h-4 w-7 rounded-full transition-colors ${on ? "bg-[#1dd5a0]" : "bg-[#2a3c3b]"}`}>
+    <button role="switch" aria-checked={on} onClick={onClick} className="flex items-center gap-2 text-soft">
+      <span className={`relative h-4 w-7 rounded-full transition-colors ${on ? "bg-mint" : "bg-line"}`}>
         <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${on ? "left-3.5" : "left-0.5"}`} />
       </span>
       {children}
@@ -473,7 +475,7 @@ function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; c
 function NavButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button aria-label={label} title={label} disabled={disabled} onClick={onClick}
-      className="grid h-8 w-10 place-items-center rounded-md bg-[#1a2726] text-[#cfe0dc] hover:bg-[#2a3c3b] disabled:opacity-35 disabled:hover:bg-[#1a2726]">
+      className="grid h-8 w-10 place-items-center rounded-md bg-[#1a2726] text-soft hover:bg-line disabled:opacity-35 disabled:hover:bg-[#1a2726]">
       {children}
     </button>
   );
@@ -486,8 +488,8 @@ function WDLBar({ wdl, turn }: { wdl: [number, number, number]; turn: "white" | 
   return (
     <div>
       <div className="flex h-2 overflow-hidden rounded-full">
-        <span className="bg-[#1dd5a0]" style={{ width: `${win * 100}%` }} />
-        <span className="bg-[#8fb3aa]" style={{ width: `${draw * 100}%` }} />
+        <span className="bg-mint" style={{ width: `${win * 100}%` }} />
+        <span className="bg-muted" style={{ width: `${draw * 100}%` }} />
         <span className="bg-[#eb6150]" style={{ width: `${loss * 100}%` }} />
       </div>
       <p className="mt-1 text-xs">{who} to move wins {Math.round(win * 100)}%, draws {Math.round(draw * 100)}%, loses {Math.round(loss * 100)}%</p>
@@ -500,8 +502,8 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
   const busy = info.job && (info.job.status === "queued" || info.job.status === "running");
   const m = info.bot?.metrics;
   return (
-    <section className="rounded-lg border border-[#20302f] bg-[#1a2726] p-3">
-      <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#8fb3aa]">{name}&apos;s bot</h3>
+    <section className="rounded-lg border border-raised bg-[#1a2726] p-3">
+      <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">{name}&apos;s bot</h3>
       {info.bot && m ? (
         info.bot.personal ? (
           <p>Trained on {m.games} of their games. It predicts {pct(m.tuned.top1)} of their moves in games it never saw (the {info.bot.baseModel.replace("base-", "")}-level model: {pct(m.base.top1)}).
@@ -514,18 +516,18 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
       )}
       {busy ? (
         <div className="mt-2 rounded-md bg-[#16211f] px-3 py-2">
-          <p className="font-semibold text-[#1dd5a0]">
+          <p className="font-semibold text-mint">
             {info.job!.kind === "bot.fetch" ? `Downloading ${name}'s ${info.bot ? "new " : ""}games to learn from…` : `Learning to play like ${name}…`}
-            {info.etaSeconds !== undefined && <span className="font-normal text-[#cfe0dc]"> {formatEta(info.etaSeconds)}</span>}
+            {info.etaSeconds !== undefined && <span className="font-normal text-soft"> {formatEta(info.etaSeconds)}</span>}
           </p>
-          <p className="mt-1 text-xs text-[#8fb3aa]">
+          <p className="mt-1 text-xs text-muted">
             {info.job!.status === "queued" ? "Waiting for the trainer. " : ""}It runs in the background; you can keep playing. {info.bot ? "Until it is ready, the current bot keeps playing." : <>Until it is ready, {name}&apos;s real opening moves are played, then the stand-in model.</>}
           </p>
         </div>
       ) : (
         <>
-          {info.job?.status === "dead" && info.job.error && <p className="mt-2 text-xs text-[#ffb4b4]">Could not train a bot: {info.job.error.replace(/^\w+: /, "")}</p>}
-          <button onClick={onTrain} className="mt-2 rounded-full bg-[#20302f] px-3 py-1 text-xs font-semibold hover:bg-[#2a3c3b]">
+          {info.job?.status === "dead" && info.job.error && <p className="mt-2 text-xs text-loss">Could not train a bot: {info.job.error.replace(/^\w+: /, "")}</p>}
+          <button onClick={onTrain} className="mt-2 rounded-full bg-raised px-3 py-1 text-xs font-semibold hover:bg-line">
             {info.bot ? "Retrain on new games" : "Train a bot on their games"}
           </button>
         </>

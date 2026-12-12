@@ -36,7 +36,7 @@ export default function FollowButton({ playerId, timeClass }: { playerId: number
   if (state === "anon") {
     return (
       <a href={`/api/auth/lichess/login?returnTo=${encodeURIComponent(path)}`}
-        className="rounded-full border border-[#2a3c3b] px-4 py-2 font-semibold text-[#cfe0dc] hover:border-[#1dd5a0]"
+        className="rounded-full border border-line px-4 py-2 font-semibold text-soft hover:border-mint"
         title="Sign in with Lichess to follow this player">
         Follow
       </a>
@@ -46,11 +46,11 @@ export default function FollowButton({ playerId, timeClass }: { playerId: number
     <span className="flex flex-col items-end gap-1">
       <button onClick={toggle} aria-pressed={state === "following"}
         className={state === "following"
-          ? "rounded-full border border-[#1dd5a0] px-4 py-2 font-semibold text-[#1dd5a0] hover:border-[#ffb4b4] hover:text-[#ffb4b4]"
-          : "rounded-full border border-[#2a3c3b] px-4 py-2 font-semibold text-[#cfe0dc] hover:border-[#1dd5a0]"}>
+          ? "rounded-full border border-mint px-4 py-2 font-semibold text-mint hover:border-loss hover:text-loss"
+          : "rounded-full border border-line px-4 py-2 font-semibold text-soft hover:border-mint"}>
         {state === "following" ? "Following" : "Follow"}
       </button>
-      {error && <span className="text-xs text-[#ffb4b4]">{error}</span>}
+      {error && <span className="text-xs text-loss">{error}</span>}
     </span>
   );
 }

@@ -86,43 +86,43 @@ export default function AssistantPanel({ fen, scoutId, opponent, rating }: Props
 
   if (!open) {
     return (
-      <button onClick={() => setOpen(true)} className="self-start rounded-md bg-[#1d2d2e] px-3 py-2 text-left hover:bg-[#2a3c3b]">
-        <span className="font-semibold text-[#1dd5a0]">Ask about this position</span>
-        <span className="block text-xs text-[#8fb3aa]">Answers are built from Stockfish, the board and {opponent ? `${opponent.username}'s games` : "real games"}.</span>
+      <button onClick={() => setOpen(true)} className="self-start rounded-md bg-panel px-3 py-2 text-left hover:bg-line">
+        <span className="font-semibold text-mint">Ask about this position</span>
+        <span className="block text-xs text-muted">Answers are built from Stockfish, the board and {opponent ? `${opponent.username}'s games` : "real games"}.</span>
       </button>
     );
   }
 
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-[#20302f] p-3">
-      <div className="flex items-center justify-between text-xs uppercase tracking-wider text-[#8fb3aa]">
+    <section className="flex flex-col gap-2 rounded-lg border border-raised p-3">
+      <div className="flex items-center justify-between text-xs uppercase tracking-wider text-muted">
         <span>Assistant</span>
-        <button onClick={() => { setThread(null); setMsgs([]); sessionStorage.removeItem(key); }} className="normal-case hover:text-[#cfe0dc]">New chat</button>
+        <button onClick={() => { setThread(null); setMsgs([]); sessionStorage.removeItem(key); }} className="normal-case hover:text-soft">New chat</button>
       </div>
       <div className="flex max-h-[360px] flex-col gap-3 overflow-y-auto pr-1">
         {msgs.length === 0 && (
           <div className="flex flex-wrap gap-1.5">
             {EXAMPLES.filter((e) => opponent || !e.includes("opponent") && !e.includes("they")).map((e) => (
-              <button key={e} onClick={() => ask(e)} className="rounded-full bg-[#20302f] px-2.5 py-1 text-xs hover:bg-[#2a3c3b]">{e}</button>
+              <button key={e} onClick={() => ask(e)} className="rounded-full bg-raised px-2.5 py-1 text-xs hover:bg-line">{e}</button>
             ))}
           </div>
         )}
         {msgs.map((m, i) => m.role === "user" ? (
-          <p key={i} className="self-end rounded-lg bg-[#2a3c3b] px-3 py-2">{m.text}</p>
+          <p key={i} className="self-end rounded-lg bg-line px-3 py-2">{m.text}</p>
         ) : (
           <div key={i} className="flex flex-col gap-1">
-            {m.steps && m.steps.length > 0 && <p className="text-xs text-[#6f918a]">{m.steps.join(" · ")}</p>}
+            {m.steps && m.steps.length > 0 && <p className="text-xs text-faint">{m.steps.join(" · ")}</p>}
             {m.text
-              ? <p className={`whitespace-pre-wrap leading-relaxed ${m.error ? "text-[#ff8a7a]" : ""}`}>{m.text}</p>
-              : <p className="text-[#6f918a]">Thinking…</p>}
+              ? <p className={`whitespace-pre-wrap leading-relaxed ${m.error ? "text-loss" : ""}`}>{m.text}</p>
+              : <p className="text-faint">Thinking…</p>}
           </div>
         ))}
         <div ref={end} />
       </div>
       <form onSubmit={(e) => { e.preventDefault(); ask(q); }} className="flex gap-2">
         <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={1000} placeholder="Ask about the position or your opponent"
-          className="min-w-0 flex-1 rounded-md bg-[#132021] px-3 py-2 outline-none ring-[#1dd5a0] focus:ring-1" />
-        <button disabled={busy || !q.trim()} className="rounded-md bg-[#1dd5a0] px-3 py-2 font-semibold text-[#0b1415] disabled:opacity-40">Ask</button>
+          className="min-w-0 flex-1 rounded-md bg-[#132021] px-3 py-2 outline-none ring-mint focus:ring-1" />
+        <button disabled={busy || !q.trim()} className="rounded-md bg-mint px-3 py-2 font-semibold text-[#0b1415] disabled:opacity-40">Ask</button>
       </form>
     </section>
   );
