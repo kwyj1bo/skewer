@@ -2,6 +2,7 @@ package scout
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -137,5 +138,28 @@ func TestPipelineEndToEnd(t *testing.T) {
 	last := f.calls[len(f.calls)-1]
 	if last.Since.IsZero() {
 		t.Fatal("second fetch should be incremental")
+	}
+}
+
+func TestFailOnDeadMarksScoutFailed(t *testing.T) {
+	pool := testutil.DB(t)
+	st := store.New(pool)
+	ctx := context.Background()
+	player, err := store.UpsertPlayer(ctx, pool, sources.PlatformLichess, "Stuck")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, _ := store.CreateScout(ctx, pool, player.ID, "blitz", 20, nil)
+	payload, _ := json.Marshal(Payload{ScoutID: sc.ID})
+
+	// An enrichment job dying must not touch the scout.
+	FailOnDead(ctx, st, testutil.Logger(), queue.Job{Kind: KindDeep, Payload: payload}, errors.New("boom"))
+	if got, _ := st.Scout(ctx, sc.ID); got.Status == "failed" {
+		t.Fatal("deep job failure should not fail the scout")
+	}
+	FailOnDead(ctx, st, testutil.Logger(), queue.Job{Kind: KindAnalyse, Payload: payload}, errors.New("boom"))
+	got, _ := st.Scout(ctx, sc.ID)
+	if got.Status != "failed" || got.Error == nil {
+		t.Fatalf("scout = %+v, want failed", got)
 	}
 }

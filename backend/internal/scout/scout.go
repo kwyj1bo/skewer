@@ -442,3 +442,22 @@ func (s *Service) evalOne(ctx context.Context, h int64, fen string) (store.Store
 	}
 	return e, s.Store.PutEval(ctx, h, e)
 }
+
+// FailOnDead marks the scout failed when its fetch or analysis job is
+// dead-lettered, so the user sees an error instead of a progress bar that
+// never moves. Other job kinds only enrich a finished report.
+func FailOnDead(ctx context.Context, st *store.Store, log *slog.Logger, job queue.Job, cause error) {
+	if job.Kind != KindFetch && job.Kind != KindAnalyse {
+		return
+	}
+	p, err := decode(job)
+	if err != nil {
+		return
+	}
+	sc, err := st.Scout(ctx, p.ScoutID)
+	if err != nil || sc.Status == "done" || sc.Status == "failed" {
+		return
+	}
+	log.Error("scout failed: job dead", "scout", p.ScoutID, "kind", job.Kind, "err", cause)
+	_ = store.FailScout(ctx, st.Pool, p.ScoutID, "Something went wrong while building the report. Please try again.")
+}

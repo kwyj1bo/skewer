@@ -24,8 +24,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/kwyj1bo/skewer/backend/internal/resilience"
 )
 
 // Querier is satisfied by *pgxpool.Pool and pgx.Tx.
@@ -78,6 +76,7 @@ func Enqueue(ctx context.Context, q Querier, kind string, payload any, opt Optio
 // Job is a claimed job.
 type Job struct {
 	ID          int64
+	Claim       string
 	Kind        string
 	Payload     json.RawMessage
 	Attempts    int
@@ -96,8 +95,10 @@ func (p permanentError) Unwrap() error { return p.err }
 // Permanent marks an error as not worth retrying.
 func Permanent(err error) error { return permanentError{err} }
 
-// Hooks let the caller record metrics.
+// Hooks let the caller record metrics and react to dead jobs.
 type Hooks struct {
+	// OnDead runs best effort after a successful transition to dead.
+	OnDead func(ctx context.Context, job Job, err error)
 	OnDone func(kind string, d time.Duration, outcome string) // outcome: ok, retry, dead, interrupted
 }
 
@@ -110,6 +111,10 @@ type Runner struct {
 	Lease       time.Duration
 	Handlers    map[string]Handler
 	Hooks       Hooks
+	// JobTimeout limits handler execution; zero means no limit.
+	JobTimeout time.Duration
+	// KindTimeouts overrides JobTimeout, including zero to disable a limit.
+	KindTimeouts map[string]time.Duration
 	// ShutdownGrace is how long running jobs may continue after Run's
 	// context is cancelled before they are interrupted and re-queued.
 	ShutdownGrace time.Duration
@@ -126,7 +131,7 @@ func (r *Runner) kinds() []string {
 func (r *Runner) claim(ctx context.Context) (*Job, error) {
 	var j Job
 	err := r.Pool.QueryRow(ctx, `
-		UPDATE jobs SET status = 'running', attempts = attempts + 1,
+		UPDATE jobs SET status = 'running', attempts = attempts + 1, claim = gen_random_uuid(),
 		       locked_until = now() + $1::interval, locked_by = $2, updated_at = now()
 		WHERE id = (
 			SELECT id FROM jobs
@@ -134,9 +139,9 @@ func (r *Runner) claim(ctx context.Context) (*Job, error) {
 			ORDER BY priority, run_after, id
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1)
-		RETURNING id, kind, payload, attempts, max_attempts`,
-		fmt.Sprintf("%d seconds", int(r.Lease.Seconds())), r.ID, r.kinds()).
-		Scan(&j.ID, &j.Kind, &j.Payload, &j.Attempts, &j.MaxAttempts)
+		RETURNING id, claim::text, kind, payload, attempts, max_attempts`,
+		fmt.Sprintf("%d milliseconds", r.Lease.Milliseconds()), r.ID, r.kinds()).
+		Scan(&j.ID, &j.Claim, &j.Kind, &j.Payload, &j.Attempts, &j.MaxAttempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -202,71 +207,6 @@ func sleep(ctx context.Context, d time.Duration) {
 	case <-ctx.Done():
 	case <-t.C:
 	}
-}
-
-func (r *Runner) execute(ctx context.Context, job *Job) {
-	h := r.Handlers[job.Kind]
-	log := r.Log.With("job_id", job.ID, "kind", job.Kind, "attempt", job.Attempts)
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	// Keep the lease alive while the handler runs.
-	go func() {
-		t := time.NewTicker(r.Lease / 3)
-		defer t.Stop()
-		for {
-			select {
-			case <-runCtx.Done():
-				return
-			case <-t.C:
-				_, _ = r.Pool.Exec(context.Background(), `UPDATE jobs SET locked_until = now() + $1::interval WHERE id = $2 AND status = 'running'`,
-					fmt.Sprintf("%d seconds", int(r.Lease.Seconds())), job.ID)
-			}
-		}
-	}()
-
-	t0 := time.Now()
-	err := safeCall(runCtx, h, *job)
-	outcome := "ok"
-	bg := context.Background()
-	switch {
-	case err == nil:
-		_, err = r.Pool.Exec(bg, `UPDATE jobs SET status = 'done', locked_until = NULL, last_error = NULL, updated_at = now() WHERE id = $1`, job.ID)
-		if err != nil {
-			log.Error("mark job done", "err", err)
-		}
-		log.Info("job done", "ms", time.Since(t0).Milliseconds())
-	case ctx.Err() != nil:
-		// Interrupted by shutdown: put it back without counting the attempt.
-		outcome = "interrupted"
-		_, _ = r.Pool.Exec(bg, `UPDATE jobs SET status = 'queued', attempts = attempts - 1, locked_until = NULL, updated_at = now() WHERE id = $1`, job.ID)
-		log.Warn("job interrupted by shutdown, re-queued")
-	default:
-		var perm permanentError
-		if errors.As(err, &perm) || job.Attempts >= job.MaxAttempts {
-			outcome = "dead"
-			_, _ = r.Pool.Exec(bg, `UPDATE jobs SET status = 'dead', locked_until = NULL, last_error = $2, updated_at = now() WHERE id = $1`, job.ID, err.Error())
-			log.Error("job dead", "err", err)
-		} else {
-			outcome = "retry"
-			delay := 2*time.Second + resilience.Backoff(2*time.Second, 5*time.Minute, job.Attempts)
-			_, _ = r.Pool.Exec(bg, `UPDATE jobs SET status = 'queued', locked_until = NULL, last_error = $2, run_after = now() + $3::interval, updated_at = now() WHERE id = $1`,
-				job.ID, err.Error(), fmt.Sprintf("%d milliseconds", delay.Milliseconds()))
-			log.Warn("job failed, will retry", "err", err, "in", delay.String())
-		}
-	}
-	if r.Hooks.OnDone != nil {
-		r.Hooks.OnDone(job.Kind, time.Since(t0), outcome)
-	}
-}
-
-func safeCall(ctx context.Context, h Handler, j Job) (err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			err = fmt.Errorf("panic: %v", p)
-		}
-	}()
-	return h(ctx, j)
 }
 
 // reap returns jobs whose worker vanished (lease expired) to the queue and
