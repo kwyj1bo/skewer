@@ -1,7 +1,7 @@
 "use client";
 
 import type { Report } from "@/lib/types";
-import { Panel, Stat } from "@/components/ui/kit";
+import { Panel, ScoreWithCI, Stat, WDLBar } from "@/components/ui/kit";
 import { Fact, PatternsView, PriorityList, ShareBars, pct, plural, total } from "@/components/report/parts";
 import { useTab } from "./workspace";
 
@@ -34,6 +34,23 @@ export default function Overview({ report: r }: { report: Report; scoutId: strin
           </ul>
         )}
       </Panel>
+
+      {r.byRatingGap && r.byRatingGap.some((b) => b.record.games > 0) && (
+        <Panel title="By rating difference" hint="Their results by the opponent's rating minus theirs, both at the time of the game.">
+          <table className="w-full text-sm">
+            <tbody>
+              {r.byRatingGap.map((b) => (
+                <tr key={b.label} className="border-t border-line first:border-0">
+                  <td className="py-1.5 pr-3 text-soft">Opponent {b.label}</td>
+                  <td className="tabular w-20 text-right text-xs text-muted">{plural(b.record.games, "game")}</td>
+                  <td className="w-40 px-3"><WDLBar w={b.record.wins} d={b.record.draws} l={b.record.losses} /></td>
+                  <td className="w-28 text-right"><ScoreWithCI w={b.record.wins} d={b.record.draws} l={b.record.losses} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      )}
 
       <div className="grid gap-6 md:grid-cols-2">
         <Panel title="Lines to steer into" hint="Opening families they reach and score badly in. Confidence comes from the 95% interval on their score: low means it could easily be luck.">

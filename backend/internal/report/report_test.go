@@ -176,3 +176,26 @@ func TestBuildOpeningTree(t *testing.T) {
 		t.Fatalf("black root = %+v", b)
 	}
 }
+
+func TestBuildSplitsByRatingGap(t *testing.T) {
+	const me, opp = 1, 2
+	g1 := makeGame(t, 40, me, opp, "1-0", []string{"e4", "e5"}, nil) // both 1500: within 100
+	g2 := makeGame(t, 41, me, opp, "0-1", []string{"e4", "e5"}, nil)
+	g2.BlackRating = 1800 // 300 higher
+	g3 := makeGame(t, 42, opp, me, "1-0", []string{"d4", "d5"}, nil)
+	g3.WhiteRating = 1350 // 150 lower, and they lost as Black
+	r := Build(Input{Player: store.Player{ID: me}, Games: []store.Game{g1, g2, g3}, Now: time.Unix(0, 0)}).Report
+	got := map[string]int{}
+	for _, b := range r.ByRatingGap {
+		got[b.Label] = b.Record.Games
+	}
+	if got["within 100"] != 1 || got["200+ higher"] != 1 || got["100–200 lower"] != 1 || len(r.ByRatingGap) != 5 {
+		t.Fatalf("bands = %+v", r.ByRatingGap)
+	}
+	if r.ByRatingGap[4].Record.Losses != 1 {
+		t.Fatalf("200+ higher should hold the loss: %+v", r.ByRatingGap[4])
+	}
+	if first := r.Tree.White.Children[0].First; first == nil || !first.Equal(g1.PlayedAt) {
+		t.Fatalf("first seen = %v, want %v", first, g1.PlayedAt)
+	}
+}

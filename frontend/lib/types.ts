@@ -51,6 +51,8 @@ export type Report = {
   patterns: Patterns | null;
   /** The player's moves, and how many had engine scores (absent on reports before coverage existed). */
   playerMoves?: number; scoredMoves?: number;
+  /** Results by opponent rating minus the player's, lowest band first (absent on older reports). */
+  byRatingGap?: { label: string; record: WDL }[];
   /** Opening tree of the report's games (absent on older reports). */
   tree?: { white: TreeNode; black: TreeNode };
   /** Deep re-check of the mistakes and training puzzles; null until the job finishes. */
@@ -59,7 +61,7 @@ export type Report = {
 
 /** A position in the opening tree; counts are games from the scouted player's view. */
 export type TreeNode = {
-  san?: string; uci?: string; n: number; w: number; d: number; l: number; last?: string; c?: TreeNode[]; g?: number[];
+  san?: string; uci?: string; n: number; w: number; d: number; l: number; last?: string; first?: string; c?: TreeNode[]; g?: number[];
 };
 
 export type PuzzleMove = {

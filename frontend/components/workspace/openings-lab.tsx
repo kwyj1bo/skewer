@@ -45,6 +45,9 @@ export default function OpeningsLab({ report: r, scoutId }: { report: Report; sc
   const youAre: Colour = theirs === "white" ? "black" : "white";
   const prep = linesToPrepare(root);
   const main = mainLine(root);
+  // A move first played in the last 30 days of the report is new in their repertoire.
+  const recentFrom = r.to ? new Date(r.to).getTime() - 30 * 86_400_000 : null;
+  const isNew = (c: TreeNode) => recentFrom !== null && !!c.first && new Date(c.first).getTime() >= recentFrom && (r.from ? new Date(r.from).getTime() < recentFrom : false);
   const practise = `/board?${new URLSearchParams({ fen, player: String(r.player.id), name, color: theirs, tc: r.timeClass, scout: scoutId })}`;
 
   return (
@@ -105,6 +108,7 @@ export default function OpeningsLab({ report: r, scoutId }: { report: Report; sc
                       <button className="font-semibold text-fg hover:text-mint" onClick={(e) => { e.stopPropagation(); openChild(c); }}>
                         {movesText([c.san!], path.length).split(" ").pop()}
                       </button>
+                      {isNew(c) && <span className="ml-2"><Badge tone="warn" title={`First played ${new Date(c.first!).toLocaleDateString()}`}>new</Badge></span>}
                     </td>
                     <td className="tabular text-right">{c.n}<span className="ml-1 text-xs text-faint">{pct(c.n / node!.n)}</span></td>
                     <td className="hidden w-32 pl-3 sm:table-cell"><WDLBar w={c.w} d={c.d} l={c.l} /></td>

@@ -73,6 +73,33 @@ func Wilson(p float64, n int) (float64, float64) {
 	return math.Max(0, centre-half), math.Min(1, centre+half)
 }
 
+// GapRecord is the player's record against one band of rating differences.
+type GapRecord struct {
+	Label  string `json:"label"` // e.g. "100+ higher"
+	Record Record `json:"record"`
+}
+
+// gapBands are the opponent-minus-player rating bands, lowest first.
+var gapBands = []struct {
+	label  string
+	lo, hi int // lo inclusive, hi exclusive
+}{
+	{"200+ lower", math.MinInt, -200},
+	{"100–200 lower", -200, -100},
+	{"within 100", -100, 101},
+	{"100–200 higher", 101, 201},
+	{"200+ higher", 201, math.MaxInt},
+}
+
+func gapBand(diff int) int {
+	for i, b := range gapBands {
+		if diff >= b.lo && diff < b.hi {
+			return i
+		}
+	}
+	return 2
+}
+
 type OpeningLine struct {
 	Family   string   `json:"family"`
 	Name     string   `json:"name"` // most common full name in the family
@@ -180,6 +207,9 @@ type Report struct {
 	AsWhite       Record         `json:"asWhite"`
 	AsBlack       Record         `json:"asBlack"`
 	AvgOppRating  int            `json:"avgOpponentRating"`
+	// ByRatingGap splits results by the opponent's rating minus the player's
+	// (both at the time of the game).
+	ByRatingGap []GapRecord `json:"byRatingGap"`
 	Accuracy      *float64       `json:"accuracy,omitempty"`
 	OpeningsWhite []*OpeningLine `json:"openingsAsWhite"`
 	OpeningsBlack []*OpeningLine `json:"openingsAsBlack"`
@@ -264,6 +294,7 @@ func Build(in Input) Result {
 	var mistakes []store.Mistake
 	var outs []MistakeOut
 	trees := &Trees{White: newTreeNode(), Black: newTreeNode()}
+	gaps := make([]Record, len(gapBands))
 	var oppSum, oppN int
 	var accTotal float64
 	var accN int
@@ -283,6 +314,13 @@ func Build(in Input) Result {
 		if opp > 0 {
 			oppSum += opp
 			oppN++
+		}
+		mine := g.WhiteRating
+		if !white {
+			mine = g.BlackRating
+		}
+		if opp > 0 && mine > 0 {
+			gaps[gapBand(opp-mine)].add(pts)
 		}
 		if rep.To == nil || g.PlayedAt.After(*rep.To) {
 			t := g.PlayedAt
@@ -443,6 +481,11 @@ func Build(in Input) Result {
 		}
 	}
 
+	rep.ByRatingGap = make([]GapRecord, len(gapBands))
+	for i := range gaps {
+		gaps[i].finish()
+		rep.ByRatingGap[i] = GapRecord{Label: gapBands[i].label, Record: gaps[i]}
+	}
 	rep.Overall.finish()
 	rep.AsWhite.finish()
 	rep.AsBlack.finish()

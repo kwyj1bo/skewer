@@ -30,7 +30,8 @@ type TreeNode struct {
 	Wins     int         `json:"w"`
 	Draws    int         `json:"d"`
 	Losses   int         `json:"l"`
-	Last     *time.Time  `json:"last,omitempty"` // newest game that reached it
+	Last     *time.Time  `json:"last,omitempty"`  // newest game that reached it
+	First    *time.Time  `json:"first,omitempty"` // oldest game that reached it
 	Children []*TreeNode `json:"c,omitempty"`
 	GameIDs  []int64     `json:"g,omitempty"` // up to 5 newest games, for "show me a game"
 	index    map[string]*TreeNode
@@ -51,6 +52,10 @@ func (t *TreeNode) count(pts float64, g store.Game) {
 	if t.Last == nil || g.PlayedAt.After(*t.Last) {
 		at := g.PlayedAt
 		t.Last = &at
+	}
+	if t.First == nil || g.PlayedAt.Before(*t.First) {
+		at := g.PlayedAt
+		t.First = &at
 	}
 	if len(t.GameIDs) < 5 {
 		t.GameIDs = append(t.GameIDs, g.ID)
