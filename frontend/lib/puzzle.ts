@@ -42,3 +42,35 @@ export function judgeBySearch(p: Puzzle, san: string, cpWhite: number, mate?: nu
 
 /** Win percentage (0..100) for display, from winning chances. */
 export const winPct = (chances: number) => Math.round(50 + 50 * chances);
+
+/**
+ * Puzzles as PGN: each starts from the position after their mistake (FEN tag)
+ * with the best line as the moves, so any chess app can replay them.
+ */
+export function puzzlesToPGN(puzzles: Puzzle[], opponent: string): string {
+  return puzzles.map((p) => {
+    const best = p.solutions[0];
+    const moveNo = Number(p.fen.split(" ")[5] ?? "") || Math.floor(p.ply / 2) + 1;
+    const whiteToMove = p.solverColor === "white";
+    const parts: string[] = [];
+    best.lineSan.forEach((san, i) => {
+      const white = whiteToMove ? i % 2 === 0 : i % 2 === 1;
+      const n = moveNo + Math.floor((i + (whiteToMove ? 0 : 1)) / 2);
+      if (white) parts.push(`${n}.`);
+      else if (i === 0) parts.push(`${n}...`);
+      parts.push(san);
+    });
+    const comment = `{${opponent} played ${p.moveNumber}${p.theirMove}. Solutions: ${p.solutions.map((s) => s.san).join(", ")}.}`;
+    const fen = p.fen.split(" ").length === 4 ? `${p.fen} 0 ${moveNo}` : p.fen;
+    return [
+      `[Event "Skewer puzzle: ${opponent}"]`,
+      `[Site "${p.gameUrl}"]`,
+      `[Result "*"]`,
+      `[SetUp "1"]`,
+      `[FEN "${fen}"]`,
+      "",
+      `${comment} ${parts.join(" ")} *`,
+      "",
+    ].join("\n");
+  }).join("\n");
+}

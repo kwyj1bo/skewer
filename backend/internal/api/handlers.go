@@ -197,6 +197,42 @@ func (s *Server) handleScoutGames(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"games": games})
 }
 
+// handleScoutPGN downloads the report's games (or the listed ids) as PGN.
+func (s *Server) handleScoutPGN(w http.ResponseWriter, r *http.Request) {
+	sc, err := s.store.Scout(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Scout not found.")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load the scout.")
+		return
+	}
+	var ids []int64
+	if raw := r.URL.Query().Get("ids"); raw != "" {
+		parts := strings.Split(raw, ",")
+		if len(parts) > 500 {
+			writeError(w, http.StatusBadRequest, "At most 500 games per export.")
+			return
+		}
+		for _, p := range parts {
+			id, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
+			if err != nil || id <= 0 {
+				writeError(w, http.StatusBadRequest, "bad game id")
+				return
+			}
+			ids = append(ids, id)
+		}
+	}
+	pgn, n, err := s.store.ScoutPGN(r.Context(), sc.ID, ids)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not build the PGN.")
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-chess-pgn; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="skewer-%s-%d-games.pgn"`, sc.ID[:8], n))
+	_, _ = io.WriteString(w, pgn)
+}
+
 // handleRequestDeep queues the deep check for a finished scout that does not
 // have one yet (reports made before the deep check existed). It is idempotent:
 // the job is deduplicated per scout, and a report that has it is left alone.

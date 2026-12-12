@@ -6,7 +6,7 @@ import { Chessboard, type Arrow } from "react-chessboard";
 import { api } from "@/lib/api";
 import { ARROW_GOOD, BOARD_SQUARES } from "@/lib/board-theme";
 import { fullFen, playUci } from "@/lib/chess";
-import { judgeBySearch, judgeKnown, winPct, type Verdict } from "@/lib/puzzle";
+import { judgeBySearch, judgeKnown, puzzlesToPGN, winPct, type Verdict } from "@/lib/puzzle";
 import type { Puzzle, Report } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Badge, Empty, Panel, Segmented, Skeleton } from "@/components/ui/kit";
@@ -78,7 +78,11 @@ export default function Training({ report: r }: { report: Report }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented label="Difficulty" value={difficulty} onChange={setDifficulty}
           options={[{ value: "all", label: "All" }, { value: "easy", label: "Easy" }, { value: "medium", label: "Medium" }, { value: "hard", label: "Hard" }]} />
-        <p className="tabular text-sm text-soft">{solved} of {all.length} solved</p>
+        <div className="flex items-center gap-3">
+          <p className="tabular text-sm text-soft">{solved} of {all.length} solved</p>
+          <button onClick={() => download(`skewer-puzzles-${name}.pgn`, puzzlesToPGN(list, name))}
+            className="rounded-md border border-line px-3 py-1 text-xs font-semibold text-soft hover:text-fg">PGN</button>
+        </div>
       </div>
       <p className="text-xs text-muted">
         Each puzzle is a real position right after one of {name}&apos;s mistakes, confirmed at depth {r.deep.depth}. You play the side that
@@ -258,4 +262,11 @@ function PuzzleView({ p, name, onResult, onNext, status }: {
       </Panel>
     </div>
   );
+}
+
+function download(filename: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/x-chess-pgn" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  a.click();
+  URL.revokeObjectURL(url);
 }

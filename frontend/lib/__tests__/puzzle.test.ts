@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { judgeBySearch, judgeKnown, winningChances } from "../puzzle";
+import { judgeBySearch, judgeKnown, puzzlesToPGN, winningChances } from "../puzzle";
 import type { Puzzle, PuzzleMove } from "../types";
 
 const mv = (uci: string, san: string, chances: number): PuzzleMove =>
@@ -34,5 +34,15 @@ describe("puzzle judging", () => {
   it("clamps mate scores like the backend", () => {
     expect(winningChances(0, 3)).toBeCloseTo(winningChances(1000));
     expect(winningChances(0, -2)).toBeCloseTo(-winningChances(1000));
+  });
+});
+
+describe("puzzlesToPGN", () => {
+  it("writes a FEN start and numbers moves for a Black solver", () => {
+    const p = { ...puzzle("black"), ply: 40, fen: "6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - -",
+      solutions: [{ ...mv("g8f8", "Kf8", 0.5), lineSan: ["Kf8", "Rd8#"] }] };
+    const pgn = puzzlesToPGN([p], "Opp");
+    expect(pgn).toContain('[FEN "6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 21"]');
+    expect(pgn).toContain("21... Kf8 22. Rd8# *");
   });
 });
