@@ -49,6 +49,40 @@ export type Report = {
   endings: { [kind: string]: number };
   mistakes: Mistake[]; priorities: Priority[]; avoid: Priority[]; insights: string[];
   patterns: Patterns | null;
+  /** The player's moves, and how many had engine scores (absent on reports before coverage existed). */
+  playerMoves?: number; scoredMoves?: number;
+  /** Opening tree of the report's games (absent on older reports). */
+  tree?: { white: TreeNode; black: TreeNode };
+  /** Deep re-check of the mistakes and training puzzles; null until the job finishes. */
+  deep?: Deep | null;
+};
+
+/** A position in the opening tree; counts are games from the scouted player's view. */
+export type TreeNode = {
+  san?: string; uci?: string; n: number; w: number; d: number; l: number; last?: string; c?: TreeNode[]; g?: number[];
+};
+
+export type PuzzleMove = {
+  uci: string; san: string; cp: number; mate?: number; chances: number; lineSan: string[]; lineUci: string[];
+  capture: boolean; check: boolean;
+};
+
+export type Puzzle = {
+  id: string; gameId: number; ply: number; gameUrl: string; opening: string; phase: string;
+  fenBefore: string; fen: string; solverColor: "white" | "black"; theirMove: string; theirUci: string;
+  moveNumber: string; judgement: "mistake" | "blunder"; winDrop: number;
+  solutions: PuzzleMove[]; others: PuzzleMove[]; unique: boolean; difficulty: "easy" | "medium" | "hard";
+};
+
+export type Deep = {
+  depth: number; engine: string; checked: number; confirmed: number;
+  refuted: { gameId: number; ply: number; winDrop: number }[]; puzzles: Puzzle[]; seconds: number; at: string;
+};
+
+export type ScoutGame = {
+  id: number; url: string; playedAt: string; color: "white" | "black"; opponent: string; opponentRating: number;
+  rating: number; result: "win" | "draw" | "loss"; termination: string; opening: string; eco: string;
+  timeControl: string; plies: number;
 };
 
 export type ScoutStatus = "queued" | "fetching" | "analysing" | "done" | "failed";

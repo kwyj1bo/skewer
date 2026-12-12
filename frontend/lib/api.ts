@@ -1,6 +1,6 @@
 // Thin client for the Go API. In the browser, /api is proxied to the
 // backend by next.config.ts, so cookies and CORS stay same-origin.
-import type { BookMove, BotInfo, EngineLine, Scout, SimilarMistake, WatchItem } from "./types";
+import type { BookMove, BotInfo, EngineLine, Scout, ScoutGame, SimilarMistake, WatchItem } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public retryAfter?: number) {
@@ -21,7 +21,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   createScout: (b: { platform: string; username: string; timeClass: string; maxGames: number }) =>
     call<Scout>("/api/scouts", { method: "POST", body: JSON.stringify(b) }),
-  scout: (id: string) => call<Scout>(`/api/scouts/${id}`),
+  scout: (id: string, signal?: AbortSignal) => call<Scout>(`/api/scouts/${id}`, { signal }),
+  scoutGames: (id: string, signal?: AbortSignal) => call<{ games: ScoutGame[] }>(`/api/scouts/${id}/games`, { signal }),
+  requestDeep: (id: string) => call<{ queued: boolean; done?: boolean }>(`/api/scouts/${id}/deep`, { method: "POST" }),
   book: (playerId: number, fen: string, timeClass?: string) => {
     const q = new URLSearchParams({ fen });
     if (timeClass && timeClass !== "all") q.set("timeClass", timeClass);

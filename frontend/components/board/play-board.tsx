@@ -69,6 +69,11 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
     : `a ${band}-level player`;
 
   const fen = line[cursor].fen;
+  // The position on screen now. An async reply checks it before playing, so
+  // a reply that arrives after Reset or navigation is dropped, not applied
+  // to the old line.
+  const fenNow = useRef(fen);
+  useEffect(() => { fenNow.current = fen; }, [fen]);
   const game = useMemo(() => new Chess(fen), [fen]);
   const turn = sideToMove(fen);
   const atEnd = cursor === line.length - 1;
@@ -144,10 +149,12 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
     replying.current = true;
     setThinking(true);
     const go = async () => {
+      const stale = () => fenNow.current !== fen;
       try {
         const pick = sampleBook(book.moves);
         if (pick) {
           await new Promise((r) => setTimeout(r, 350));
+          if (stale()) return;
           push(pick.uci, "book");
           setStatus(`${opponent.username} played ${pick.san} here in ${pick.count} of ${book.total} games.`);
           return;
@@ -161,6 +168,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
               // limited, the bot's own choice below still plays.
               const guarded = await guardedMove(fen, game, pred, rates, temperature).catch(() => null);
               if (guarded) {
+                if (stale()) return;
                 push(guarded.uci, guarded.by);
                 setStatus(guarded.describe(opponent.username, modelLabel));
                 return;
@@ -168,6 +176,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             }
             const pickBot = sample(pred.moves, temperature, 8);
             await new Promise((r) => setTimeout(r, 250));
+            if (stale()) return;
             push(uciOf(pickBot.move), "bot");
             setStatus(`Out of ${opponent.username}'s games: ${modelLabel} played ${pickBot.move.san} (${Math.round(pickBot.p * 100)}% likely).`);
             return;
@@ -177,6 +186,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
         }
         const r = await api.analyse(fen, 1, 400);
         if (r.lines[0]) {
+          if (stale()) return;
           push(r.lines[0].move, "engine");
           setStatus(`Out of ${opponent.username}'s games: the engine answered ${r.lines[0].san} (the bot model could not load).`);
         }
