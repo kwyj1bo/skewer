@@ -127,7 +127,7 @@ export default function OpeningsLab({ report: r, scoutId }: { report: Report; sc
 
       <div className="grid gap-6 md:grid-cols-2">
         <Panel title="Lines to prepare"
-          hint={`Positions ${name} reaches in 4+ games and scores worse in than their ${pct(prep[0]?.baseline ?? 0.5)} overall with ${theirs}. Ranked by how often they get there × how much worse they do, with small samples pulled towards their overall score.`}>
+          hint={`Positions ${name} reaches in 4+ games and scores worse in than their ${pct((root.w + root.d / 2) / root.n)} overall with ${theirs}. Ranked by how often they get there × how much worse they do, with small samples pulled towards their overall score.`}>
           {prep.length === 0 ? <p className="text-sm text-muted">No line with 4+ games where they do worse than usual.</p> : (
             <ol className="flex flex-col gap-2 text-sm">
               {prep.map((l) => (

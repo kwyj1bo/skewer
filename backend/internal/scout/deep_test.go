@@ -174,3 +174,44 @@ func TestDeepRunStopsOnCancel(t *testing.T) {
 }
 
 func ptr(n int) *int { return &n }
+
+func TestDeepRunRecordsDeepSeverityAndBestMove(t *testing.T) {
+	fe := &fakeEngine{byFEN: map[string][]engine.Line{
+		fenBeforeNf6: {line("g7g6", cp(-30))},
+		fenAfterNf6:  {line("h5f7", mate(1)), line("h5e5", cp(50)), line("d2d3", cp(20))},
+	}}
+	d := &Deep{Engine: fe, Name: "fake", Depth: 18, Workers: 1}
+	res, err := d.Run(context.Background(), []report.MistakeOut{blackMistake()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := res.Checks[0]
+	// Black was +0.3 (mover's view) before and is mated after.
+	if !c.Confirmed || c.Judgement != "blunder" || c.Best != "g6" || c.EvalBefore != 30 || c.EvalAfter != -1000 {
+		t.Fatalf("check = %+v", c)
+	}
+}
+
+func TestDeepRunFailsWhenTheEngineFails(t *testing.T) {
+	// No position is known to the fake engine: every search fails.
+	d := &Deep{Engine: &fakeEngine{byFEN: map[string][]engine.Line{}}, Name: "fake", Depth: 18, Workers: 2}
+	if _, err := d.Run(context.Background(), []report.MistakeOut{blackMistake(), blackMistake()}); err == nil {
+		t.Fatal("expected an error so the job is retried, got a result")
+	}
+}
+
+func TestDeepCheckJudgesAStalematingMove(t *testing.T) {
+	// White has mate in 2 but plays Qf7, stalemate: a blunder, and no puzzle
+	// (Black has no move to find).
+	before := "7k/8/6Q1/8/8/8/8/K7 w - -"
+	fe := &fakeEngine{byFEN: map[string][]engine.Line{before: {line("g6g7", mate(1))}}}
+	m := report.MistakeOut{GameID: 3, Ply: 61, FEN: before, Played: "Qf7", PlayedUCI: "g6f7", PlayerColor: "white"}
+	d := &Deep{Engine: fe, Name: "fake", Depth: 18, Workers: 1}
+	res, err := d.Run(context.Background(), []report.MistakeOut{m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Confirmed != 1 || res.Checks[0].Judgement != "blunder" || res.Checks[0].EvalAfter != 0 || len(res.Puzzles) != 0 {
+		t.Fatalf("result = %+v", res)
+	}
+}

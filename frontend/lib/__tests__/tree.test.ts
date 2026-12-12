@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linesToPrepare, mainLine, movesText, walk } from "../tree";
+import { linesToPrepare, mainLine, meetingLines, movesText, walk } from "../tree";
 import { shrunkScore, wilson } from "../stats";
 import type { TreeNode } from "../types";
 
@@ -51,5 +51,27 @@ describe("noise floor", () => {
     // 9 of 10 overall; 8.5 of 10 in the line: after shrinking, under 5 points worse.
     const r: TreeNode = { n: 20, w: 18, d: 0, l: 2, c: [{ san: "e4", uci: "e2e4", n: 10, w: 9, d: 0, l: 1, c: [{ san: "e5", uci: "e7e5", n: 10, w: 8, d: 1, l: 1 }] }] };
     expect(linesToPrepare(r)).toEqual([]);
+  });
+});
+
+describe("meetingLines", () => {
+  it("finds the deepest shared lines and ranks by the smaller share", () => {
+    const mine: TreeNode = { n: 10, w: 5, d: 0, l: 5, c: [
+      { san: "e4", uci: "e2e4", n: 10, w: 5, d: 0, l: 5, c: [
+        { san: "c5", uci: "c7c5", n: 6, w: 3, d: 0, l: 3, c: [{ san: "Nf3", uci: "g1f3", n: 6, w: 3, d: 0, l: 3 }] },
+        { san: "e5", uci: "e7e5", n: 4, w: 2, d: 0, l: 2 },
+      ] },
+    ] };
+    const theirs: TreeNode = { n: 20, w: 10, d: 0, l: 10, c: [
+      { san: "e4", uci: "e2e4", n: 12, w: 6, d: 0, l: 6, c: [
+        { san: "c5", uci: "c7c5", n: 12, w: 6, d: 0, l: 6, c: [{ san: "Nf3", uci: "g1f3", n: 5, w: 1, d: 0, l: 4 }, { san: "Nc3", uci: "b1c3", n: 7, w: 5, d: 0, l: 2 }] },
+      ] },
+      { san: "d4", uci: "d2d4", n: 8, w: 4, d: 0, l: 4 },
+    ] };
+    const lines = meetingLines(mine, theirs);
+    expect(lines.map((l) => l.path.map((p) => p.san).join(" "))).toEqual(["e4 c5 Nf3"]);
+    expect(lines[0].mine.n).toBe(6);
+    expect(lines[0].theirs.n).toBe(5);
+    expect(lines[0].weight).toBeCloseTo(0.25);
   });
 });

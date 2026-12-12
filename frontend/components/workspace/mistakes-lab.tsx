@@ -19,13 +19,23 @@ export default function MistakesLab({ report: r, scoutId }: { report: Report; sc
   const name = r.player.username;
   const refuted = useMemo(() => new Set((r.deep?.refuted ?? []).map(keyOf)), [r.deep]);
   const puzzles = useMemo(() => new Map((r.deep?.puzzles ?? []).map((p) => [p.id, p])), [r.deep]);
+  // The deep check's verdict replaces the shallow one where it exists: severity,
+  // scores and the better move all come from the deeper search.
+  const checks = useMemo(() => new Map((r.deep?.checks ?? []).map((c) => [keyOf(c), c])), [r.deep]);
+  const view = (m: Mistake): Mistake => {
+    const c = checks.get(keyOf(m));
+    if (!c || !c.confirmed) return m;
+    return { ...m, judgement: c.judgement as Mistake["judgement"], evalBefore: c.evalBefore, evalAfter: c.evalAfter,
+      winDrop: c.winDrop, best: c.best ?? m.best, bestUci: c.bestUci ?? m.bestUci };
+  };
 
-  const list = r.mistakes.filter((m) =>
+  const list = r.mistakes.map(view).filter((m) =>
     (f.judgement === "all" || m.judgement === f.judgement) && (f.phase === "all" || m.phase === f.phase) &&
     (f.colour === "all" || m.playerColor === f.colour) && (showRefuted || !refuted.has(keyOf(m))));
   const [extra, setExtra] = useState<Mistake | null>(null); // a similar mistake opened from outside the list
   const wanted = params.get("m");
   const selected = (extra && keyOf(extra) === wanted ? extra : null) ?? list.find((m) => keyOf(m) === wanted) ?? list[0] ?? null;
+  const deepChecked = selected ? checks.has(keyOf(selected)) : false;
   const select = (m: Mistake) => go("mistakes", { m: keyOf(m) });
   const puzzle = selected ? puzzles.get(keyOf(selected)) : undefined;
 
@@ -89,7 +99,10 @@ export default function MistakesLab({ report: r, scoutId }: { report: Report; sc
                 <div><dt className="text-xs text-muted">After it</dt><dd className="font-semibold">{formatEval(selected.evalAfter)}</dd></div>
                 <div><dt className="text-xs text-muted">Better was</dt><dd className="font-semibold text-win">{selected.best ?? "–"}</dd></div>
               </dl>
-              <p className="mt-2 text-xs text-faint">Scores are from {name}&apos;s side, in pawns. The board shows the position before the move: red is what they played, green the engine&apos;s choice.</p>
+              <p className="mt-2 text-xs text-faint">
+                Scores are from {name}&apos;s side, in pawns{deepChecked && r.deep ? `, from the depth-${r.deep.depth} search` : ", from the depth-12 scan"}.
+                The board shows the position before the move: red is what they played, green the engine&apos;s choice.
+              </p>
               {puzzle && (
                 <div className="mt-3 rounded-lg border border-mint/30 bg-mint/5 p-3 text-sm">
                   <p>

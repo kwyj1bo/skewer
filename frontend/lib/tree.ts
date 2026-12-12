@@ -94,3 +94,29 @@ export function strongLines(root: TreeNode, { minGames = 4, k = 6, limit = 3 } =
     return { ...l, path: orig, score: s, low, high, baseline: 1 - l.baseline };
   });
 }
+
+export type MeetingLine = { path: Path; mine: TreeNode; theirs: TreeNode; weight: number };
+
+/**
+ * Where two repertoires meet: the deepest positions that appear in both your
+ * tree (your games with one colour) and theirs (their games with the other
+ * colour), matched move by move from the start. Ranked by the smaller of the
+ * two shares, so a line counts only if both of you actually go there.
+ * Transpositions are not matched (the trees are move sequences).
+ */
+export function meetingLines(mine: TreeNode, theirs: TreeNode, limit = 5): MeetingLine[] {
+  const out: MeetingLine[] = [];
+  const visit = (a: TreeNode, b: TreeNode, path: Path) => {
+    const common = (a.c ?? []).flatMap((ca) => {
+      const cb = b.c?.find((x) => x.uci === ca.uci);
+      return cb ? [[ca, cb] as const] : [];
+    });
+    if (common.length === 0) {
+      if (path.length >= 2) out.push({ path, mine: a, theirs: b, weight: Math.min(a.n / mine.n, b.n / theirs.n) });
+      return;
+    }
+    for (const [ca, cb] of common) visit(ca, cb, [...path, cb]);
+  };
+  visit(mine, theirs, []);
+  return out.sort((x, y) => y.weight - x.weight || y.path.length - x.path.length).slice(0, limit);
+}

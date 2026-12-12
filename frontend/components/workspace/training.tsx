@@ -59,7 +59,17 @@ export default function Training({ report: r }: { report: Report }) {
   }
   const list = all.filter((p) => difficulty === "all" || p.difficulty === difficulty);
   const solved = all.filter((p) => progress[p.id] === "solved").length;
-  const current = all.find((p) => p.id === (params.get("p") ?? pinned)) ?? list[0] ?? all[0];
+  if (list.length === 0) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Segmented label="Difficulty" value={difficulty} onChange={setDifficulty}
+          options={[{ value: "all", label: "All" }, { value: "easy", label: "Easy" }, { value: "medium", label: "Medium" }, { value: "hard", label: "Hard" }]} />
+        <Empty>No {difficulty} puzzles in this report.</Empty>
+      </div>
+    );
+  }
+  // The selection must belong to the filtered list; otherwise show its first puzzle.
+  const current = list.find((p) => p.id === (params.get("p") ?? pinned)) ?? list[0];
   const idx = list.indexOf(current);
   const next = list[(idx + 1) % list.length];
 
@@ -89,7 +99,13 @@ export default function Training({ report: r }: { report: Report }) {
   );
 }
 
-type Phase = { kind: "solving"; hint: number } | { kind: "checking" } | { kind: "done"; verdict: Verdict; revealed: boolean };
+type Phase =
+  | { kind: "solving"; hint: number }
+  | { kind: "promoting"; from: string; to: string; hint: number }
+  | { kind: "checking" }
+  | { kind: "done"; verdict: Verdict; revealed: boolean };
+
+const PROMOTIONS = [{ p: "q", label: "Queen" }, { p: "r", label: "Rook" }, { p: "b", label: "Bishop" }, { p: "n", label: "Knight" }] as const;
 
 function PuzzleView({ p, name, onResult, onNext, status }: {
   p: Puzzle; name: string; onResult: (v: "solved" | "missed") => void; onNext?: () => void; status?: "solved" | "missed";
@@ -100,10 +116,15 @@ function PuzzleView({ p, name, onResult, onNext, status }: {
   const [lineStep, setLineStep] = useState(0);
   const best = p.solutions[0];
 
-  const attempt = (from: string, to: string): boolean => {
-    if (phase.kind !== "solving") return false;
+  const attempt = (from: string, to: string, promotion?: string): boolean => {
+    if (phase.kind !== "solving" && phase.kind !== "promoting") return false;
     const g = new Chess(start);
-    const mv = playUci(g, from + to);
+    // A pawn reaching the last rank: ask which piece (underpromotion can be the only win).
+    if (!promotion && g.moves({ verbose: true }).some((m) => m.from === from && m.to === to && m.promotion)) {
+      setPhase({ kind: "promoting", from, to, hint: phase.kind === "solving" ? phase.hint : 0 });
+      return false;
+    }
+    const mv = playUci(g, from + to + (promotion ?? ""));
     if (!mv) return false;
     setFen(g.fen());
     const uci = mv.from + mv.to + (mv.promotion ?? "");
@@ -195,6 +216,15 @@ function PuzzleView({ p, name, onResult, onNext, status }: {
             The highlighted piece moves.
             {phase.hint >= 2 && <> {best.check ? "The move gives check." : best.capture ? "The move captures." : "It is a quiet move: no capture, no check."}{p.solutions.length > 1 && ` ${p.solutions.length} moves work.`}</>}
           </p>
+        )}
+        {phase.kind === "promoting" && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Promote to">
+            <span className="text-soft">Promote to:</span>
+            {PROMOTIONS.map((x) => (
+              <button key={x.p} onClick={() => attempt(phase.from, phase.to, x.p)} className="rounded-md bg-raised px-3 py-1.5 font-semibold hover:bg-line">{x.label}</button>
+            ))}
+            <button onClick={() => setPhase({ kind: "solving", hint: phase.hint })} className="px-2 text-muted hover:text-fg">Cancel</button>
+          </div>
         )}
         {phase.kind === "checking" && <p className="mt-4 text-sm text-soft">Checking your move with Stockfish…</p>}
 

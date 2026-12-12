@@ -77,6 +77,14 @@ export type Puzzle = {
 export type Deep = {
   depth: number; engine: string; checked: number; confirmed: number;
   refuted: { gameId: number; ply: number; winDrop: number }[]; puzzles: Puzzle[]; seconds: number; at: string;
+  /** Deep judgement of every checked mistake (absent on results from before it existed). */
+  checks?: DeepCheck[]; failed?: number;
+};
+
+/** One reported mistake judged again deeper; scores are centipawns from the scouted player's side. */
+export type DeepCheck = {
+  gameId: number; ply: number; confirmed: boolean; judgement: "" | "inaccuracy" | "mistake" | "blunder";
+  winDrop: number; evalBefore: number; evalAfter: number; best?: string; bestUci?: string;
 };
 
 export type ScoutGame = {

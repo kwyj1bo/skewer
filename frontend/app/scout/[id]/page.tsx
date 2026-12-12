@@ -8,6 +8,12 @@ import { Skeleton } from "@/components/ui/kit";
 
 export default function ScoutPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  // Keyed by id: moving to another scout starts from a clean state, so the
+  // previous player's report is never shown under the new URL.
+  return <ScoutView key={id} id={id} />;
+}
+
+function ScoutView({ id }: { id: string }) {
   const state = useScout(id);
 
   if (state.kind === "error") {

@@ -11,7 +11,8 @@ export type ScoutState =
   | { kind: "ready"; scout: Scout };
 
 const ENRICH_POLL_MS = 4000;
-const ENRICH_MAX_MS = 5 * 60_000;
+// The deep check may run up to 10 minutes after the report is ready.
+const ENRICH_MAX_MS = 12 * 60_000;
 
 /**
  * Loads a scout and keeps it current: live progress over SSE while it runs,
@@ -27,7 +28,7 @@ export function useScout(id: string): ScoutState {
     let es: EventSource | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let requestedDeep = false;
-    const started = Date.now();
+    let readyAt: number | null = null; // when the report was first seen ready
     const live = () => !ctl.signal.aborted;
 
     const settle = (s: Scout) => {
@@ -41,6 +42,7 @@ export function useScout(id: string): ScoutState {
         return;
       }
       setState({ kind: "ready", scout: s });
+      readyAt ??= Date.now();
       const r = s.report;
       // Reports from before the deep check have no "deep" key: ask for it once.
       if (r.deep === undefined && !requestedDeep) {
@@ -48,7 +50,7 @@ export function useScout(id: string): ScoutState {
         void api.requestDeep(s.id).catch(() => {});
       }
       const waiting = r.patterns === null || !r.deep;
-      if (waiting && Date.now() - started < ENRICH_MAX_MS) {
+      if (waiting && Date.now() - readyAt < ENRICH_MAX_MS) {
         timer = setTimeout(() => void load(), ENRICH_POLL_MS);
       }
     };

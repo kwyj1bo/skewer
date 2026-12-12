@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/notnil/chess"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/kwyj1bo/skewer/backend/internal/chessx"
@@ -60,9 +61,28 @@ type DeepResult struct {
 	Checked   int          `json:"checked"`
 	Confirmed int          `json:"confirmed"`
 	Refuted   []RefutedRef `json:"refuted"`
-	Puzzles   []Puzzle     `json:"puzzles"`
-	Seconds   float64      `json:"seconds"`
-	At        time.Time    `json:"at"`
+	// Checks has the deep judgement of every checked mistake, refuted or not,
+	// so the UI can show deep severity and scores instead of the shallow ones.
+	Checks []CheckedMistake `json:"checks"`
+	// Failed counts mistakes whose positions could not be searched.
+	Failed  int       `json:"failed"`
+	Puzzles []Puzzle  `json:"puzzles"`
+	Seconds float64   `json:"seconds"`
+	At      time.Time `json:"at"`
+}
+
+// CheckedMistake is one reported mistake judged again at the deep depth.
+// Scores are centipawns from the mover's (the scouted player's) side.
+type CheckedMistake struct {
+	GameID     int64   `json:"gameId"`
+	Ply        int     `json:"ply"`
+	Confirmed  bool    `json:"confirmed"`
+	Judgement  string  `json:"judgement"` // blunder, mistake, inaccuracy or "" at the deep depth
+	WinDrop    float64 `json:"winDrop"`
+	EvalBefore int     `json:"evalBefore"`
+	EvalAfter  int     `json:"evalAfter"`
+	Best       string  `json:"best,omitempty"` // the deep search's move in the position before
+	BestUCI    string  `json:"bestUci,omitempty"`
 }
 
 // RefutedRef is a reported mistake the deep search does not support.
@@ -165,32 +185,38 @@ func (d *Deep) lines(ctx context.Context, fen string, multiPV int) ([]store.Engi
 func evalOf(l store.EngineLine) chessx.Eval { return chessx.Eval{CP: l.CP, Mate: l.Mate} }
 
 // Run checks the report's mistakes and builds puzzles from the confirmed ones.
+// A position that cannot be searched is counted in Failed; if most of them
+// fail, Run returns an error so the queue retries instead of storing a
+// result that looks complete.
 func (d *Deep) Run(ctx context.Context, mistakes []report.MistakeOut) (DeepResult, error) {
 	t0 := time.Now()
-	res := DeepResult{Depth: d.Depth, Engine: d.Name, Refuted: []RefutedRef{}, Puzzles: []Puzzle{}}
+	res := DeepResult{Depth: d.Depth, Engine: d.Name, Refuted: []RefutedRef{}, Checks: []CheckedMistake{}, Puzzles: []Puzzle{}}
 	type outcome struct {
-		idx     int
-		checked bool
-		refuted *RefutedRef
-		puzzle  *Puzzle
+		idx    int
+		check  CheckedMistake
+		puzzle *Puzzle
 	}
 	var mu sync.Mutex
 	var outs []outcome
+	var failed int
+	var lastErr error
 	work := make(chan int)
 	g, gctx := errgroup.WithContext(ctx)
-	workers := max(1, d.Workers)
-	for range workers {
+	for range max(1, d.Workers) {
 		g.Go(func() error {
 			for i := range work {
-				ref, pz, err := d.check(gctx, mistakes[i])
+				c, pz, err := d.check(gctx, mistakes[i])
+				mu.Lock()
 				if err != nil {
 					if gctx.Err() != nil {
+						mu.Unlock()
 						return gctx.Err()
 					}
-					continue // an unreadable position is skipped, not fatal
+					failed++
+					lastErr = err
+				} else {
+					outs = append(outs, outcome{idx: i, check: c, puzzle: pz})
 				}
-				mu.Lock()
-				outs = append(outs, outcome{idx: i, checked: true, refuted: ref, puzzle: pz})
 				mu.Unlock()
 			}
 			return nil
@@ -210,12 +236,17 @@ func (d *Deep) Run(ctx context.Context, mistakes []report.MistakeOut) (DeepResul
 	if err := g.Wait(); err != nil {
 		return res, err
 	}
+	if failed > 0 && failed*2 >= len(mistakes) {
+		return res, fmt.Errorf("deep check failed on %d of %d mistakes: %w", failed, len(mistakes), lastErr)
+	}
+	res.Failed = failed
 	// Keep the report's order (largest drop first), whatever order workers finished in.
 	sort.Slice(outs, func(a, b int) bool { return outs[a].idx < outs[b].idx })
 	for _, o := range outs {
 		res.Checked++
-		if o.refuted != nil {
-			res.Refuted = append(res.Refuted, *o.refuted)
+		res.Checks = append(res.Checks, o.check)
+		if !o.check.Confirmed {
+			res.Refuted = append(res.Refuted, RefutedRef{GameID: o.check.GameID, Ply: o.check.Ply, WinDrop: o.check.WinDrop})
 			continue
 		}
 		res.Confirmed++
@@ -230,48 +261,73 @@ func (d *Deep) Run(ctx context.Context, mistakes []report.MistakeOut) (DeepResul
 
 // check re-judges one mistake at the deep depth and, if it holds, builds the
 // puzzle that punishes it.
-func (d *Deep) check(ctx context.Context, m report.MistakeOut) (*RefutedRef, *Puzzle, error) {
+func (d *Deep) check(ctx context.Context, m report.MistakeOut) (CheckedMistake, *Puzzle, error) {
+	c := CheckedMistake{GameID: m.GameID, Ply: m.Ply}
 	if m.FEN == "" || m.PlayedUCI == "" {
-		return nil, nil, errors.New("mistake without a position")
+		return c, nil, errors.New("mistake without a position")
 	}
 	before, err := chessx.ParseFEN(m.FEN)
 	if err != nil {
-		return nil, nil, err
+		return c, nil, err
 	}
 	plies, err := chessx.ReplayUCI(before, []string{m.PlayedUCI})
 	if err != nil || len(plies) != 1 {
-		return nil, nil, fmt.Errorf("replay %s: %v", m.PlayedUCI, err)
+		return c, nil, fmt.Errorf("replay %s: %v", m.PlayedUCI, err)
 	}
 	fenAfter := plies[0].FENAfter
 	moverWhite := m.PlayerColor == "white"
 
 	lb, err := d.lines(ctx, m.FEN, 1)
 	if err != nil {
-		return nil, nil, err
+		return c, nil, err
 	}
 	after, err := chessx.ParseFEN(fenAfter)
 	if err != nil {
-		return nil, nil, err
+		return c, nil, err
 	}
+	var la []store.EngineLine
+	var evAfter chessx.Eval
 	if len(after.ValidMoves()) == 0 {
-		// Their move ended the game (stalemate or mate): nothing to solve.
-		return nil, nil, nil
+		// Their move ended the game. Mate by the mover is the best result,
+		// stalemate is a draw; either way it is judged like any other move.
+		if after.Status() == chess.Checkmate {
+			one := 1
+			if !moverWhite {
+				one = -1
+			}
+			evAfter = chessx.Eval{Mate: &one}
+		}
+	} else {
+		la, err = d.lines(ctx, fenAfter, puzzleLines)
+		if err != nil {
+			return c, nil, err
+		}
+		evAfter = evalOf(la[0])
 	}
-	la, err := d.lines(ctx, fenAfter, puzzleLines)
-	if err != nil {
-		return nil, nil, err
-	}
-	drop := chessx.MoverDrop(evalOf(lb[0]), evalOf(la[0]), moverWhite)
+	evBefore := evalOf(lb[0])
+	drop := chessx.MoverDrop(evBefore, evAfter, moverWhite)
 	j := chessx.Judge(drop)
-	if j != chessx.JudgementMistake && j != chessx.JudgementBlunder {
-		return &RefutedRef{GameID: m.GameID, Ply: m.Ply, WinDrop: round3(drop)}, nil, nil
+	sign := 1
+	if !moverWhite {
+		sign = -1
+	}
+	c.WinDrop, c.Judgement = round3(drop), string(j)
+	c.EvalBefore, c.EvalAfter = sign*evBefore.WhiteCP(), sign*evAfter.WhiteCP()
+	if lb[0].Move != "" && lb[0].Move != m.PlayedUCI {
+		if san, err := chessx.UCIToSAN(before, lb[0].Move); err == nil {
+			c.Best, c.BestUCI = san, lb[0].Move
+		}
+	}
+	c.Confirmed = j == chessx.JudgementMistake || j == chessx.JudgementBlunder
+	if !c.Confirmed || len(la) == 0 {
+		return c, nil, nil
 	}
 	pz := BuildPuzzle(m, fenAfter, la, !moverWhite)
 	if pz != nil {
 		pz.Judgement = string(j)
 		pz.WinDrop = round3(drop)
 	}
-	return nil, pz, nil
+	return c, pz, nil
 }
 
 func round3(x float64) float64 { return float64(int(x*1000+0.5)) / 1000 }
