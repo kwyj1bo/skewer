@@ -6,6 +6,8 @@ import { useCallback, useEffect } from "react";
 import { rememberScout } from "@/lib/recent";
 import { deepState, type Report, type Scout } from "@/lib/types";
 import { api } from "@/lib/api";
+import { playLink } from "@/lib/opponent";
+import { Swords } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/kit";
 import FollowButton from "@/components/watch/follow-button";
@@ -54,7 +56,7 @@ export default function Workspace({ scout, report: r }: { scout: Scout; report: 
   const deep = deepState(scout);
 
   return (
-    <main className="mx-auto flex w-full max-w-[1250px] flex-col gap-6 px-4 pb-20 md:px-12">
+    <main className="mx-auto flex w-full max-w-[1250px] flex-col gap-6 workspace-content px-4 pb-20 md:px-12">
       <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs uppercase tracking-widest text-muted">
@@ -85,6 +87,7 @@ export default function Workspace({ scout, report: r }: { scout: Scout; report: 
           </div>
         </div>
         <div className="flex flex-wrap items-start gap-2 text-sm print:hidden">
+          <Link href={playLink(scout.id)} className="primary-action"><Swords size={17} /> Play against {name}</Link>
           {r.player.platform !== "upload" && <FollowButton playerId={r.player.id} timeClass={r.timeClass} />}
           <Link href="/scout" className="rounded-full border border-line px-4 py-2 font-semibold text-soft hover:border-mint hover:text-fg">New scout</Link>
         </div>

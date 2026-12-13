@@ -74,3 +74,13 @@ The main design choices, the options that were rejected, and why.
 - **Lines are judged against the ratings, not the player's average.** Each tree node stores the sum of Elo-expected scores over its rated games. A line is a target when the player scores clearly below what the opponents' ratings predict there; the player's usual score with that colour is the fallback when under 80% of the line's games are rated. Before this, a line where a player happened to meet stronger opponents looked like a weakness. Overview, the Openings lab and the Battle plan share this one ranking.
 - **Enrichment state is part of the API.** A finished scout reports the state of its `scout.deep` and `ml.patterns` jobs, so the UI can say "failed, try again" or "turned off" instead of waiting forever.
 - **Study data stays in the browser.** Saved lines, puzzle progress (first try vs later) and "your username" are in localStorage: useful without an account, and nothing about who prepares against whom reaches the server.
+
+## Opponent rehearsal and site design
+
+- Put player selection on `/play`. Keep the report ID in the URL so the practice book uses the report's game sample.
+- Show personal model readiness before play. Show the held-out move match when available. A personal model approximates choices, not exact playing strength.
+- Start rehearsal games without engine or human-model hints. Analysis stays available through explicit controls.
+- Cancel pending replies when the user changes mode or position. A browser regression test fails without this guard.
+- Keep up to 50 recent opponents in this browser. Validate stored rows before rendering them.
+- Use local system fonts, shared color tokens, and a responsive navigation bar across the site.
+- Run browser tests for both platforms at desktop and phone sizes. CI uses bundled Chromium. Local tests can use an installed Chrome.

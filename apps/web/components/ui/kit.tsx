@@ -11,7 +11,7 @@ export function Panel({ title, hint, aside, className, children }: {
         <header className="mb-3 flex items-start justify-between gap-3">
           <div>
             {title && <h2 className="text-sm font-semibold tracking-wide text-fg">{title}</h2>}
-            {hint && <p className="mt-0.5 text-xs leading-relaxed text-muted">{hint}</p>}
+            {hint && <p className="mt-0.5 text-sm leading-relaxed text-muted">{hint}</p>}
           </div>
           {aside}
         </header>
@@ -33,7 +33,7 @@ export function Stat({ label, value, sub, tone }: { label: string; value: React.
 
 export function Badge({ tone = "neutral", children, title }: { tone?: "neutral" | "good" | "bad" | "warn" | "mint"; children: React.ReactNode; title?: string }) {
   return (
-    <span title={title} className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
+    <span title={title} className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider",
       tone === "neutral" && "bg-raised text-soft",
       tone === "good" && "bg-win/15 text-win",
       tone === "bad" && "bg-loss/15 text-loss",
@@ -50,7 +50,17 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-ink p-0.5 text-xs">
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value}
+          tabIndex={value === o.value ? 0 : -1}
+          onKeyDown={(event) => {
+            const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+            if (!step && event.key !== "Home" && event.key !== "End") return;
+            event.preventDefault();
+            const current = options.findIndex((item) => item.value === o.value);
+            const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1 : (current + step + options.length) % options.length;
+            onChange(options[next].value);
+            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+          }} onClick={() => onChange(o.value)}
           className={cn("rounded-md px-3 py-1.5 font-semibold transition-colors",
             value === o.value ? "bg-mint text-on-mint" : "text-soft hover:text-fg")}>
           {o.label}

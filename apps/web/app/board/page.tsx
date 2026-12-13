@@ -1,5 +1,6 @@
 import { Chess } from "chess.js";
 import PlayBoard from "@/components/board/play-board";
+import Link from "next/link";
 import { fullFen } from "@/lib/chess";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -31,11 +32,12 @@ export default async function BoardPage({ searchParams }: Props) {
       </h1>
       <p className="mb-6 text-sm text-muted">
         {opponent
-          ? `They have ${color}. Choose "Play" and they answer with moves from their real games, weighted by how often they chose each one. After that, a bot trained on their games plays, making mistakes about as often as they do in each phase.`
+          ? `They have ${color}. Choose "Play" and they answer with moves from their real games, weighted by how often they chose each one. Outside their archive, a personal model plays if available, otherwise a general human model stands in. It approximates tendencies, not their exact decisions.`
           : "Move pieces for both sides. Stockfish runs on the server."}
       </p>
       {badFen && <p role="alert" className="mb-4 rounded-md bg-loss/10 px-3 py-2 text-sm text-loss">The position in the link is not a valid FEN, so the board starts from the initial position.</p>}
-      <PlayBoard initialFen={fen} orientation={opponent ? (color === "white" ? "black" : "white") : "white"}
+      {!opponent && <Link href="/play" className="secondary-action mb-6">Looking for a specific opponent? Choose a player →</Link>}
+      <PlayBoard key={`${playerId}-${color}-${fen}`} initialFen={fen} orientation={opponent ? (color === "white" ? "black" : "white") : "white"}
         opponent={opponent} startInPlayMode={!!opponent} assistant={{ scoutId }} />
     </main>
   );

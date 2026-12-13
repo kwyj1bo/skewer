@@ -61,9 +61,11 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: npx eslint app components lib
+      - run: npm run lint
       - run: npm test
       - run: npx next build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
 
   ml:
     runs-on: ubuntu-latest

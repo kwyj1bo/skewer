@@ -51,7 +51,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   const [line, setLine] = useState<Node[]>([{ fen: start }]);
   const [cursor, setCursor] = useState(0);
   const [mode, setMode] = useState<"analyse" | "play">(startInPlayMode && opponent ? "play" : "analyse");
-  const [showEngine, setShowEngine] = useState(true);
+  const [showEngine, setShowEngine] = useState(!startInPlayMode);
   const [engine, setEngine] = useState<{ fen: string; lines: EngineLine[] } | null>(null);
   const [book, setBook] = useState<{ fen: string; moves: BookMove[]; total: number } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -60,7 +60,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   const [botInfo, setBotInfo] = useState<BotInfo | null>(null);
   const [band, setBand] = useState<(typeof BANDS)[number]>("1500");
   const [human, setHuman] = useState<{ fen: string; url: string; pred: Prediction } | null>(null);
-  const [showHuman, setShowHuman] = useState(true);
+  const [showHuman, setShowHuman] = useState(!startInPlayMode);
   const [flipped, setFlipped] = useState(false);
 
   // Which network plays for the opponent (or for "a player of this rating").
@@ -144,14 +144,16 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   }, [fen, game, gameOver, modelUrl, showHuman]);
 
   // In play mode, answer for the opponent when it is their move.
-  const replying = useRef(false);
   useEffect(() => {
-    if (mode !== "play" || !opponent || !atEnd || gameOver || turn !== opponent.color) return;
-    if (!book || book.fen !== fen || replying.current) return;
-    replying.current = true;
+    if (mode !== "play" || !opponent || !atEnd || gameOver || turn !== opponent.color) {
+      setThinking(false);
+      return;
+    }
+    if (!book || book.fen !== fen) return;
+    let cancelled = false;
     setThinking(true);
     const go = async () => {
-      const stale = () => fenNow.current !== fen;
+      const stale = () => cancelled || fenNow.current !== fen;
       try {
         const pick = sampleBook(book.moves);
         if (pick) {
@@ -193,13 +195,13 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
           setStatus(`Out of ${opponent.username}'s games: the engine answered ${r.lines[0].san} (the bot model could not load).`);
         }
       } catch {
-        setStatus("Could not get a reply. Try again.");
+        if (!stale()) setStatus("Could not get a reply. Switch to Analyse and back to retry.");
       } finally {
-        replying.current = false;
-        setThinking(false);
+        if (!cancelled) setThinking(false);
       }
     };
     void go();
+    return () => { cancelled = true; };
   }, [mode, opponent, atEnd, gameOver, turn, book, fen, push, modelUrl, game, temperature, modelLabel, botInfo]);
 
   const canMove = (color: "white" | "black") => {
@@ -325,7 +327,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
           </Panel>
 
           {opponent && <BotPanel info={botInfo} name={opponent.username} onTrain={() => api.trainBot(opponent.playerId, opponent.timeClass).then(() => api.bot(opponent.playerId, opponent.timeClass)).then(setBotInfo).catch(() => {})} />}
-          {opponent && (
+          {opponent && mode === "analyse" && (
             <Panel title={`${opponent.username}'s choices here`}>
               {turn !== opponent.color ? (
                 <p className="text-muted">Your move. Their replies from real games show up after it.</p>
@@ -337,7 +339,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
                     {bookMoves.slice(0, 6).map((m) => (
                       <tr key={m.uci} className="border-b border-line last:border-0">
                         <td className="py-1 font-semibold text-[#eef2f1]">
-                          <button disabled={mode === "play"} onClick={() => push(m.uci, "book")} className="hover:text-mint disabled:hover:text-inherit">{m.san}</button>
+                          <button onClick={() => push(m.uci, "book")} className="hover:text-mint disabled:hover:text-inherit">{m.san}</button>
                         </td>
                         <td className="py-1 text-right">{m.count} {m.count === 1 ? "game" : "games"}</td>
                         <td className="py-1 text-right">{Math.round(m.score * 100)}% score</td>
@@ -507,7 +509,7 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
       {info.bot && m ? (
         info.bot.personal ? (
           <p>Trained on {m.games} of their games. It predicts {pct(m.tuned.top1)} of their moves in games it never saw (the {info.bot.baseModel.replace("base-", "")}-level model: {pct(m.base.top1)}).
-            {info.errorRates && <> It makes a mistake about as often as they do: {phaseRates(info.errorRates)}.</>}</p>
+            {info.errorRates && <> Its move selection is adjusted towards their observed error rates: {phaseRates(info.errorRates)}.</>}</p>
         ) : (
           <p>Fine-tuning on {m.games} games did not beat the {info.bot.baseModel.replace("base-", "")}-level model ({pct(m.tuned.top1)} vs {pct(m.base.top1)}), so that model plays for them. More games usually help.</p>
         )
@@ -609,5 +611,5 @@ async function guardedMove(fen: string, game: Chess, pred: Prediction, rates: Pa
     return { uci: mv.uci, by: "bot", describe: (name, model) =>
       `${model} played ${mv.san}, a mistake. ${name} makes one in about ${Math.round(rate * 100)}% of ${phase} moves.` };
   }
-  return { uci: mv.uci, by: "bot", describe: (_name, model) => `${model} played ${mv.san} (${Math.round(mv.p * 100)}% likely for them).` };
+  return { uci: mv.uci, by: "bot", describe: (_name, model) => `${model} played ${mv.san} (${Math.round(mv.p * 100)}% model probability).` };
 }

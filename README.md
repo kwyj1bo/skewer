@@ -29,7 +29,11 @@ A scout produces one report with six views. Each view has its own URL, so you ca
 
 Skewer also has:
 
-- **Practice board and opponent bot.** Play from any position. The opponent answers with their own moves from the report's games. When those run out, a network fine-tuned on up to 2,000 of their games plays, in the browser, making mistakes about as often as they do in each phase.
+- **Play a specific opponent.** Open `/play` and enter a Lichess or Chess.com username. Choose your color and a starting position. Reports also link directly to this screen. Historical replies come from the report's games. Outside the archive, a personal model plays if available. Otherwise, a general human model stands in. The screen shows model readiness and labels engine fallbacks. These models approximate historical choices. They do not reproduce a person exactly.
+- **Opponent desk.** Open `/opponents` to search up to 50 recent reports stored in this browser. Each report has Prepare and Play actions.
+
+![Choose your color and check the personal model before a rehearsal](docs/screenshots/opponent-setup.png)
+
 - **Assistant and MCP server.** Ask about a position or the opponent. The language model does not play chess: it calls tools (Stockfish, the human-move network, the opponent's games, opening references, read-only SQL) and every move in an answer is checked for legality.
 - **Watchlist.** Sign in with Lichess and follow players. They are re-scouted daily, and you see what changed.
 
@@ -134,8 +138,12 @@ cd apps/api && TEST_DATABASE_URL="postgres://skewer:skewer@localhost:5432/skewer
 ```
 
 ```bash
-cd apps/web && npm run typecheck && npx eslint . && npm test && npm run build
+cd apps/web && npm run typecheck && npm run lint && npm test && npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
+
+To use an installed Chrome instead, run `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`.
 
 ```bash
 cd services/ml && TEST_DATABASE_URL=postgres://skewer:skewer@localhost:5432/skewer uv run pytest -q
@@ -145,7 +153,7 @@ cd services/ml && TEST_DATABASE_URL=postgres://skewer:skewer@localhost:5432/skew
 cd services/assistant && uv run pytest -q
 ```
 
-Tests use fixtures and fakes for Lichess, Chess.com and the language model; the deep check is tested with a fake engine. CI runs all four suites on every pull request.
+Browser tests cover both platforms, player selection, color selection, hidden hints, failure recovery, and cancelled bot replies on desktop and mobile. Tests use fixtures and fakes for Lichess, Chess.com and the language model; the deep check is tested with a fake engine. CI runs all four suites on every pull request.
 
 ## Known limitations
 

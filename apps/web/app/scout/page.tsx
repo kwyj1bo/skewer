@@ -46,7 +46,8 @@ export default function ScoutForm() {
 
   return (
     <main className="mx-auto w-full max-w-[720px] px-6 pb-16 pt-6">
-      <h1 className="font-[family-name:var(--font-display)] text-4xl font-extrabold tracking-tight md:text-5xl">Scout an opponent</h1>
+      <p className="eyebrow mb-3">Know who is across the board</p>
+      <h1 className="page-title">Build your next game plan.</h1>
       <p className="mt-3 text-sm text-soft">
         Skewer downloads their recent games, checks every position with Stockfish and shows you where they score badly, the mistakes they repeat and how they handle the clock.
       </p>
@@ -81,7 +82,7 @@ export default function ScoutForm() {
             <div className="flex flex-wrap gap-2">
               {GAME_COUNTS.map((n) => <Chip key={n} active={maxGames === n} onClick={() => setMaxGames(n)}>{n}</Chip>)}
             </div>
-            <span className="text-xs text-faint">More games give steadier numbers. 100 games take about a minute the first time; later scouts only fetch new games.</span>
+            <span className="text-xs text-faint">Choose the time control closest to your upcoming game. More games give a larger sample, but may include older repertoire choices.</span>
           </fieldset>
           <button disabled={busy || !username.trim()}
             className="mt-2 h-12 rounded-full bg-mint text-lg font-bold text-on-mint transition-colors hover:bg-mint-strong disabled:opacity-50">
