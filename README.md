@@ -29,7 +29,7 @@ A scout produces one report with six views. Each view has its own URL, so you ca
 
 Skewer also has:
 
-- **Train, then play a specific opponent.** Enter a username and select your color. Skewer imports their full public standard-game history for the selected time control, then fine-tunes a neural network on their eligible moves. Training uses separate games for validation and independent testing. The board waits for an accepted full-history personal model. A general or partial model requires explicit selection. Personal mode refuses engine substitution when the model fails. These models approximate choices, not a person's exact decisions. See [the training and coach specification](docs/opponent-training.md).
+- **Train, then play a specific opponent.** Enter a username and select your color. Skewer imports their full public standard-game history for the selected time control, then fine-tunes a neural network on their eligible moves. Training uses separate games for validation and independent testing. The board waits for an accepted full-history personal model. A general or partial model requires explicit selection. Checked practice preserves learned preferences among tactically sound moves, using a selectable Stockfish search budget. Corrections are labeled. Raw imitation is an explicit experimental option. A failed model pauses play. These models approximate choices, not a person's exact decisions. See [the training and coach specification](docs/opponent-training.md).
 
 - **Opponent desk.** Open `/opponents` to search up to 50 recent reports stored in this browser. Each report has Prepare and Play actions.
 

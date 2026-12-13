@@ -43,3 +43,14 @@ describe("chess helpers", () => {
     expect(sampleBook([], () => 0.5)).toBeNull();
   });
 });
+
+describe("game history", () => {
+  it("preserves repetition when reconstructing a practice game", async () => {
+    const { replayGame } = await import("../chess");
+    const start = new Chess().fen();
+    const cycle = ["g1f3", "g8f6", "f3g1", "f6g8"];
+    const game = replayGame(start, [...cycle, ...cycle]);
+    expect(game.isThreefoldRepetition()).toBe(true);
+    expect(new Chess(game.fen()).isThreefoldRepetition()).toBe(false);
+  });
+});

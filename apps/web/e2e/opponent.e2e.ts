@@ -22,6 +22,7 @@ for (const platform of ["Lichess", "Chess.com"]) {
         body = { id: scoutId };
       } else if (url.includes(`/api/scouts/${scoutId}`)) body = { id: scoutId, status: "done", report };
       else if (url.includes("/moves?")) body = { total: 2, moves: [{ uci: "e2e4", san: "e4", count: 2, score: 0.5 }] };
+      else if (url.endsWith("/api/analyse")) body = { lines: [{ move: "e2e4", san: "e4", cp: 30, pv: ["e2e4"], pvSan: ["e4"], depth: 18 }] };
       else if (url.includes("/bot")) body = { baseModel: "base-1500", job: { status: "running", kind: "ml.bot" } };
       await route.fulfill({ json: body });
     });
@@ -38,7 +39,7 @@ for (const platform of ["Lichess", "Chess.com"]) {
     await expect(page.getByRole("button", { name: "Play as black" })).toBeDisabled();
     await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
     await page.getByRole("button", { name: "Play as black" }).click();
-    await expect(page.getByText("You have black. PreparedPlayer has white. Engine hints start off.")).toBeVisible();
+    await expect(page.getByText("You have black. PreparedPlayer has white. Engine hints start off. Tactical checks on.")).toBeVisible();
     await expect(page.getByRole("switch", { name: "Engine", exact: true })).toHaveAttribute("aria-checked", "false");
     await expect(page.getByRole("switch", { name: "Human view" })).toHaveAttribute("aria-checked", "false");
     await expect(page.getByRole("button", { name: "e4", exact: true })).toBeVisible();
@@ -79,6 +80,7 @@ test("switching to analysis cancels an opponent reply already in flight", async 
     await route.fulfill({ json: body });
   });
   await page.goto(`/play?scout=${scoutId}&color=black`);
+  await page.getByRole("combobox", { name: "Playing style", exact: true }).selectOption("raw");
   await expect(page.getByRole("button", { name: "Play as black" })).toBeDisabled();
     await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
     await page.getByRole("button", { name: "Play as black" }).click();

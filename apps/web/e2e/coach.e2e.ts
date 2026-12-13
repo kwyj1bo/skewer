@@ -96,6 +96,7 @@ test("completed full training revokes a previous stand-in choice and refuses eng
   await page.clock.fastForward(5500);
   await expect(page.getByText("Personal model ready", { exact: true })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /Practise with a general model/ })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Playing style", exact: true }).selectOption("raw");
   await page.getByRole("button", { name: "Play as black" }).click();
   await expect(page.getByText(/No engine move was substituted/)).toBeVisible();
   expect(engineCalls).toBe(0);

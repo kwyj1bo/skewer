@@ -46,3 +46,12 @@ export function sampleBook<T extends { count: number }>(moves: T[], rand = Math.
   }
   return moves[moves.length - 1];
 }
+
+/** Rebuild history so repetition detection also works after board navigation. */
+export function replayGame(initialFen: string, moves: readonly string[]): Chess {
+  const game = new Chess(fullFen(initialFen));
+  for (const move of moves) {
+    if (!playUci(game, move)) throw new Error("The game history contains an illegal move.");
+  }
+  return game;
+}

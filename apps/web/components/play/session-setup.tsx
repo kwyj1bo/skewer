@@ -29,6 +29,8 @@ export default function SessionSetup({
   const [error, setError] = useState("");
   const [training, setTraining] = useState(false);
   const [standIn, setStandIn] = useState(false);
+  const [practiceMode, setPracticeMode] = useState<"prepared" | "raw">("prepared");
+  const [searchBudget, setSearchBudget] = useState(2400);
   const ready = personalModelReady(info);
   const theirs = opponentColor(yours);
   const positions = useMemo(() => rehearsalPositions(r, yours), [r, yours]);
@@ -40,8 +42,10 @@ export default function SessionSetup({
       timeClass: r.timeClass,
       scoutId: scout.id,
       personalOnly: ready || !standIn,
+      practiceMode,
+      searchBudgetMs: searchBudget,
     }),
-    [r.player.id, r.player.username, r.timeClass, theirs, scout.id, standIn, ready],
+    [r.player.id, r.player.username, r.timeClass, theirs, scout.id, standIn, ready, practiceMode, searchBudget],
   );
 
   useEffect(() => {
@@ -112,7 +116,7 @@ export default function SessionSetup({
       {playing && (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-3">
           <p className="text-sm text-soft">
-            You have {yours}. {r.player.username} has {theirs}. Engine hints start off.
+            You have {yours}. {r.player.username} has {theirs}. Engine hints start off. {practiceMode === "prepared" ? "Tactical checks on." : "Raw imitation, no tactical checks."}
           </p>
           <button onClick={() => setPlaying(false)} className="text-sm font-semibold text-mint">
             Change setup
@@ -137,6 +141,22 @@ export default function SessionSetup({
                   {positions.map((p) => <option key={p.id} value={p.fen}>After {p.label}</option>)}
                 </select>
               </label>
+              <label className="flex flex-col gap-2 text-sm">Playing style
+                <select className="field" value={practiceMode} onChange={(e) => setPracticeMode(e.target.value as "prepared" | "raw")}>
+                  <option value="prepared">Learned style + tactical checks</option>
+                  <option value="raw">Raw imitation · experimental, no search</option>
+                </select>
+              </label>
+              {practiceMode === "prepared" && <label className="flex flex-col gap-2 text-sm">Search budget per reply
+                <select className="field" value={searchBudget} onChange={(e) => setSearchBudget(Number(e.target.value))}>
+                  <option value={1200}>Quick · 1.2 seconds</option>
+                  <option value={2400}>Balanced · 2.4 seconds</option>
+                  <option value={4000}>Thorough · 4 seconds</option>
+                </select>
+              </label>}
+              <p className="text-xs leading-relaxed text-muted">{practiceMode === "prepared"
+                ? "Your opponent's model supplies the style. Stockfish checks the choices and can correct tactical errors. Search can take longer when the engine is busy."
+                : "Pure move prediction can blunder or stalemate. It has no tactical search and does not establish playing strength."}</p>
               <button disabled={!ready && !standIn} onClick={() => { setSession((s) => s + 1); setPlaying(true); }} className="primary-action">
                 <Swords size={17} /> Play as {yours} <ArrowRight size={16} />
               </button>

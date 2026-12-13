@@ -22,9 +22,10 @@ import (
 
 // Limits bounds one search. Depth wins if both are set and depth is reached first.
 type Limits struct {
-	Depth      int
-	MoveTimeMS int
-	MultiPV    int
+	Depth       int
+	MoveTimeMS  int
+	MultiPV     int
+	SearchMoves []string // Legal UCI root moves; empty searches all legal moves.
 }
 
 // Line is one principal variation, scored from White's point of view.
@@ -138,10 +139,17 @@ func (p *process) analyse(ctx context.Context, fen string, lim Limits) ([]Line, 
 	if err != nil {
 		return nil, err
 	}
+	searchMoves, err := ValidateSearchMoves(pos, lim.SearchMoves)
+	if err != nil {
+		return nil, err
+	}
 	whiteToMove := pos.Turn().String() == "w"
 	mpv := lim.MultiPV
 	if mpv < 1 {
 		mpv = 1
+	}
+	if len(searchMoves) > 0 && mpv > len(searchMoves) {
+		mpv = len(searchMoves)
 	}
 	p.send(fmt.Sprintf("setoption name MultiPV value %d", mpv))
 	p.send("position fen " + chessx.FullFEN(chessx.NormalizeFEN(fen)))
@@ -154,6 +162,9 @@ func (p *process) analyse(ctx context.Context, fen string, lim Limits) ([]Line, 
 	}
 	if lim.Depth == 0 && lim.MoveTimeMS == 0 {
 		goCmd += " depth 12"
+	}
+	if len(searchMoves) > 0 {
+		goCmd += " searchmoves " + strings.Join(searchMoves, " ")
 	}
 	p.send(goCmd)
 

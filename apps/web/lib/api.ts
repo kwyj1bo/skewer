@@ -37,9 +37,9 @@ export const api = {
     if (timeClass && timeClass !== "all") query.set("timeClass", timeClass);
     return call<{ queued: boolean }>(`/api/players/${playerId}/bot?${query}`, { method: "POST" });
   },
-  analyse: (fen: string, multiPv = 3, moveTimeMs = 500, signal?: AbortSignal) =>
+  analyse: (fen: string, multiPv = 3, moveTimeMs = 500, signal?: AbortSignal, searchMoves?: string[]) =>
     call<{ lines: EngineLine[]; gameOver?: string }>("/api/analyse", {
-      method: "POST", body: JSON.stringify({ fen, multiPv, moveTimeMs }), signal,
+      method: "POST", body: JSON.stringify({ fen, multiPv, moveTimeMs, searchMoves }), signal,
     }),
   upload: async (file: File) => {
     const fd = new FormData();

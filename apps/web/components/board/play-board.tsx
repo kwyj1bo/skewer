@@ -1,13 +1,14 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, FlipVertical2, SkipBack, SkipForward } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FlipVertical2, SkipBack, SkipForward } from "lucide-react";
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chessboard, type Arrow } from "react-chessboard";
 import { api } from "@/lib/api";
 import AssistantPanel from "@/components/assistant/assistant-panel";
-import { formatEval, fullFen, playUci, sampleBook, sideToMove, whiteShare } from "@/lib/chess";
-import { phaseOf, pickHumanMove, type Candidate, type Phase } from "@/lib/bot/guard";
+import { formatEval, fullFen, playUci, replayGame, sampleBook, sideToMove, whiteShare } from "@/lib/chess";
+import type { Phase } from "@/lib/bot/guard";
+import { choosePracticeMove } from "@/lib/bot/practice-policy";
 import { predict, sample, type Prediction } from "@/lib/bot/model";
 import type { BotInfo, BookMove, EngineLine } from "@/lib/types";
 
@@ -19,8 +20,10 @@ export type Opponent = {
   timeClass?: string;
   /** When set, their book is limited to the games of this report. */
   scoutId?: string;
-  /** Refuse stand-ins and engine substitutions during a personal-model session. */
+  /** Require the personal network rather than a general stand-in. */
   personalOnly?: boolean;
+  practiceMode?: "prepared" | "raw";
+  searchBudgetMs?: number;
 };
 
 type Node = { fen: string; san?: string; uci?: string; by?: "you" | "book" | "bot" | "engine" };
@@ -47,7 +50,8 @@ const GREEN = "rgba(29, 213, 160, 0.85)";
  * they answer with a move they actually played in that position (weighted
  * by how often). Once you leave their games, their bot answers: a neural
  * network trained to predict their moves (or, until one is trained, a
- * network for players of their rating). The engine is only a last resort.
+ * network for players of their rating). Checked practice searches those
+ * preferences and rejects tactical outliers. Raw imitation skips search.
  */
 export default function PlayBoard({ initialFen, orientation = "white", opponent, hintArrows, startInPlayMode, assistant }: Props) {
   const start = fullFen(initialFen);
@@ -60,6 +64,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   const [selected, setSelected] = useState<string | null>(null);
   const [status, setStatus] = useState<string>("");
   const [thinking, setThinking] = useState(false);
+  const [replyAttempt, setReplyAttempt] = useState(0);
   const [botInfo, setBotInfo] = useState<BotInfo | null>(null);
   const [band, setBand] = useState<(typeof BANDS)[number]>("1500");
   const [human, setHuman] = useState<{ fen: string; url: string; pred: Prediction } | null>(null);
@@ -79,7 +84,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   // to the old line.
   const fenNow = useRef(fen);
   useEffect(() => { fenNow.current = fen; }, [fen]);
-  const game = useMemo(() => new Chess(fen), [fen]);
+  const game = useMemo(() => replayGame(start, line.slice(1, cursor + 1).map((node) => node.uci!)), [start, line, cursor]);
   const turn = sideToMove(fen);
   const atEnd = cursor === line.length - 1;
   const gameOver = game.isGameOver();
@@ -133,7 +138,9 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
         return;
       }
       if (b.job && (b.job.status === "queued" || b.job.status === "running")) timer = setTimeout(load, 5000);
-    }).catch(() => {});
+    }).catch(() => {
+      if (live) setStatus("Could not load opponent model information. Reload this page to retry.");
+    });
     void load();
     return () => { live = false; clearTimeout(timer); };
   }, [opponent]);
@@ -153,15 +160,39 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
       return;
     }
     if (!book || book.fen !== fen) return;
+    // Load the model and sampling settings before starting a checked reply.
+    if (opponent.practiceMode !== "raw" && !botInfo) return;
     if (opponent.personalOnly && (!botInfo?.bot?.personal || !botInfo.modelUrl)) {
       setStatus("The personal model is unavailable. Change setup to retry or explicitly choose a stand-in.");
       return;
     }
     let cancelled = false;
+    const ctl = new AbortController();
     setThinking(true);
     const go = async () => {
       const stale = () => cancelled || fenNow.current !== fen;
       try {
+        if (opponent.practiceMode !== "raw") {
+          let preferences = book.moves.map((m) => ({ uci: m.uci, p: m.count / Math.max(1, book.total) }));
+          const fromBook = preferences.length > 0;
+          if (!fromBook) {
+            if (!modelUrl) throw new Error("The opponent model is not ready yet.");
+            const prediction = await predict(modelUrl, game);
+            if (stale()) return;
+            preferences = prediction.moves.map((m) => ({ uci: uciOf(m.move), p: m.p }));
+          }
+          const choice = await choosePracticeMove(game, preferences, {
+            analyse: api.analyse, budgetMs: opponent.searchBudgetMs, temperature, signal: ctl.signal,
+          });
+          if (stale()) return;
+          const by = choice.source === "engine" ? "engine" : fromBook && choice.source === "model" ? "book" : "bot";
+          push(choice.uci, by);
+          const source = choice.source === "rules" ? "Rules check: mate in one"
+            : choice.source === "engine" ? "Stockfish correction"
+            : fromBook ? "Historical style + Stockfish check" : "Learned style + Stockfish check";
+          setStatus(`${source}: ${choice.san}.${choice.depth ? ` Search depth ${choice.depth}.` : ""} This is a guided rehearsal, not an exact copy of ${opponent.username}.`);
+          return;
+        }
         const pick = sampleBook(book.moves);
         if (pick) {
           await new Promise((r) => setTimeout(r, 350));
@@ -173,18 +204,6 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
         if (modelUrl) {
           try {
             const pred = await predict(modelUrl, game);
-            const rates = botInfo?.errorRates;
-            if (rates && !opponent.personalOnly) {
-              // The guard needs the engine; if the engine is busy or rate
-              // limited, the bot's own choice below still plays.
-              const guarded = await guardedMove(fen, game, pred, rates, temperature).catch(() => null);
-              if (guarded) {
-                if (stale()) return;
-                push(guarded.uci, guarded.by);
-                setStatus(guarded.describe(opponent.username, modelLabel));
-                return;
-              }
-            }
             const pickBot = sample(pred.moves, temperature, 8);
             await new Promise((r) => setTimeout(r, 250));
             if (stale()) return;
@@ -192,28 +211,19 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             setStatus(`Out of ${opponent.username}'s games: ${modelLabel} played ${pickBot.move.san} (${Math.round(pickBot.p * 100)}% likely).`);
             return;
           } catch {
-            // fall through to the engine
+            // Report the failure without substituting another player.
           }
         }
-        if (opponent.personalOnly) {
-          if (!stale()) setStatus("The personal model could not reply. Change setup to retry. No engine move was substituted.");
-          return;
-        }
-        const r = await api.analyse(fen, 1, 400);
-        if (r.lines[0]) {
-          if (stale()) return;
-          push(r.lines[0].move, "engine");
-          setStatus(`Out of ${opponent.username}'s games: the engine answered ${r.lines[0].san} (the bot model could not load).`);
-        }
+        if (!stale()) setStatus("The move-prediction model could not reply. Change setup to retry. No engine move was substituted.");
       } catch {
-        if (!stale()) setStatus("Could not get a reply. Switch to Analyse and back to retry.");
+        if (!stale()) setStatus("The opponent could not verify a reply. Retry the move or change setup to use raw imitation. No unchecked move was played.");
       } finally {
         if (!cancelled) setThinking(false);
       }
     };
     void go();
-    return () => { cancelled = true; };
-  }, [mode, opponent, atEnd, gameOver, turn, book, fen, push, modelUrl, game, temperature, modelLabel, botInfo]);
+    return () => { cancelled = true; ctl.abort(); };
+  }, [mode, opponent, atEnd, gameOver, turn, book, fen, push, modelUrl, game, temperature, modelLabel, botInfo, replyAttempt]);
 
   const canMove = (color: "white" | "black") => {
     if (mode === "analyse") return true;
@@ -302,6 +312,16 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             <NavButton label="Next move" disabled={atEnd} onClick={() => setCursor((c) => Math.min(line.length - 1, c + 1))}><ChevronRight size={18} /></NavButton>
             <NavButton label="Last move" disabled={atEnd} onClick={() => setCursor(line.length - 1)}><SkipForward size={15} /></NavButton>
             <NavButton label="Flip board" onClick={() => setFlipped((f) => !f)}><FlipVertical2 size={16} /></NavButton>
+            <NavButton label="Export game PGN" disabled={cursor === 0} onClick={() => {
+              const copy = new Chess(); copy.loadPgn(game.pgn());
+              copy.setHeader("Event", "Skewer practice");
+              copy.setHeader("White", opponent?.color === "white" ? opponent.username : "You");
+              copy.setHeader("Black", opponent?.color === "black" ? opponent.username : "You");
+              copy.setHeader("Result", game.isCheckmate() ? (game.turn() === "w" ? "0-1" : "1-0") : game.isDraw() ? "1/2-1/2" : "*");
+              const url = URL.createObjectURL(new Blob([copy.pgn()], { type: "application/x-chess-pgn" }));
+              const link = document.createElement("a"); link.href = url; link.download = "skewer-practice.pgn"; link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}><Download size={15} /></NavButton>
             <span className="ml-auto font-mono text-sm text-soft">
               {gameOver ? describeEnd(game) : showEngine && top ? formatEval(top.cp, top.mate) : ""}
             </span>
@@ -360,6 +380,10 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
                 </table>
               )}
             </Panel>
+          )}
+
+          {mode === "play" && opponent && botInfo && atEnd && !gameOver && turn === opponent.color && !thinking && status && (
+            <button className="secondary-action" onClick={() => setReplyAttempt((n) => n + 1)}>Retry opponent move</button>
           )}
 
           <Panel title="Moves">
@@ -520,7 +544,7 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
       {info.bot && m ? (
         info.bot.personal ? (
           <p>Trained on {m.games} of their games. It predicts {pct(m.tuned.top1)} of their moves in games it never saw (the {info.bot.baseModel.replace("base-", "")}-level model: {pct(m.base.top1)}).
-            {info.errorRates && <> Its move selection is adjusted towards their observed error rates: {phaseRates(info.errorRates)}.</>}</p>
+            {info.errorRates && <> Observed report error rates: {phaseRates(info.errorRates)}.</>}</p>
         ) : (
           <p>Fine-tuning on {m.games} games did not beat the {info.bot.baseModel.replace("base-", "")}-level model ({pct(m.tuned.top1)} vs {pct(m.base.top1)}), so that model plays for them. More games usually help.</p>
         )
@@ -566,61 +590,4 @@ function describeEnd(g: Chess): string {
   if (g.isThreefoldRepetition()) return "Draw by repetition.";
   if (g.isInsufficientMaterial()) return "Draw: insufficient material.";
   return "Draw.";
-}
-
-type Guarded = { uci: string; by: Node["by"]; describe: (name: string, model: string) => string };
-
-/**
- * The bot's move with the player's own error rate: their likely moves are
- * checked by Stockfish, and a mistake is played only about as often as the
- * player makes one in this phase (see lib/bot/guard.ts). Null if the engine
- * is unavailable, so the caller falls back to plain sampling.
- */
-async function guardedMove(fen: string, game: Chess, pred: Prediction, rates: Partial<Record<Phase, number>>, temperature: number): Promise<Guarded | null> {
-  const moverWhite = game.turn() === "w";
-  const share = (cp: number, mate?: number | null) => { const s = whiteShare(cp, mate); return moverWhite ? s : 1 - s; };
-  const analysis = await api.analyse(fen, 5, 400);
-  const top = analysis.lines[0];
-  if (!top) return null;
-  const best = share(top.cp, top.mate);
-  const known = new Map(analysis.lines.map((l) => [l.move, share(l.cp, l.mate)]));
-  const likely = pred.moves.filter((m) => m.p >= 0.02).slice(0, 6);
-  // Moves outside the engine's top lines are checked one at a time, at most
-  // three, so one bot move costs at most four engine requests. A candidate
-  // whose check fails is left out.
-  const cands: Candidate[] = [];
-  let extra = 0;
-  for (const m of likely) {
-    const uci = uciOf(m.move);
-    let s = known.get(uci);
-    if (s === undefined) {
-      const after = new Chess(fen);
-      playUci(after, uci);
-      if (after.isCheckmate()) s = 1;
-      else if (after.isDraw()) s = 0.5;
-      else if (extra < 3) {
-        extra++;
-        try {
-          const r = await api.analyse(after.fen(), 1, 250);
-          if (r.lines[0]) s = share(r.lines[0].cp, r.lines[0].mate);
-        } catch {
-          // left out
-        }
-      }
-    }
-    if (s !== undefined) cands.push({ uci, san: m.move.san, p: m.p, loss: Math.max(0, best - s) });
-  }
-  if (cands.length === 0) return null;
-  const phase = phaseOf(game);
-  const rate = rates[phase] ?? 0.1;
-  const pick = pickHumanMove(cands, rate, temperature);
-  if (!pick.move) {
-    return { uci: top.move, by: "engine", describe: (name) => `None of ${name}'s likely moves hold here, so the engine answered ${top.san}.` };
-  }
-  const mv = pick.move;
-  if (pick.kind === "mistake") {
-    return { uci: mv.uci, by: "bot", describe: (name, model) =>
-      `${model} played ${mv.san}, a mistake. ${name} makes one in about ${Math.round(rate * 100)}% of ${phase} moves.` };
-  }
-  return { uci: mv.uci, by: "bot", describe: (_name, model) => `${model} played ${mv.san} (${Math.round(mv.p * 100)}% model probability).` };
 }
