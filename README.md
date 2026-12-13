@@ -73,10 +73,11 @@ Model numbers (human-move networks, int8 export, opening retrieval) are in [docs
 ## How it is built
 
 ```
-frontend/   Next.js 16, React 19, Tailwind 4, react-chessboard, chess.js, onnxruntime-web
-backend/    Go 1.26: API, worker, Postgres job queue, Stockfish pools, Lichess and Chess.com clients
-ml/         Python + PyTorch: human-move networks, opponent bots, tactic-theme model, ML worker
-assistant/  Python + FastAPI: tool-using assistant, opening retrieval, guarded SQL, MCP server
+apps/web/            Next.js 16, React 19, Tailwind 4, react-chessboard, chess.js, onnxruntime-web
+apps/api/            Go 1.26: API and worker, Postgres job queue, Stockfish pools, Lichess and Chess.com clients
+services/ml/         Python + PyTorch: human-move networks, opponent bots, tactic-theme model, ML worker
+services/assistant/  Python + FastAPI: tool-using assistant, opening retrieval, guarded SQL, MCP server
+docs/                architecture, decisions, measured results
 ```
 
 One Postgres database (with pgvector) holds games, positions, evaluations, reports, the job queue, models and vectors. There is no broker. Jobs are claimed with `SELECT … FOR UPDATE SKIP LOCKED`; each claim carries a token, so a worker whose lease expired cannot finish someone else's claim. Every job has a deadline, and a scout whose fetch or analysis job dies is marked failed. Live progress goes from `LISTEN/NOTIFY` to the browser over server-sent events. See [docs/architecture.md](docs/architecture.md) and [docs/decisions.md](docs/decisions.md).
@@ -90,25 +91,25 @@ docker compose up -d db
 ```
 
 ```bash
-cd backend && HTTP_ADDR=127.0.0.1:8088 go run ./cmd/api
+cd apps/api && HTTP_ADDR=127.0.0.1:8088 go run ./cmd/api
 ```
 
 ```bash
-cd backend && go run ./cmd/worker
+cd apps/api && go run ./cmd/worker
 ```
 
 ```bash
-cd frontend && npm install && npm run dev
+cd apps/web && npm install && npm run dev
 ```
 
 Open http://localhost:3000. The frontend proxies `/api` to `BACKEND_URL` (default `http://127.0.0.1:8088`). Optional services:
 
 ```bash
-cd ml && MODELS_DIR=models uv run python -m skewer_ml.worker
+cd services/ml && MODELS_DIR=models uv run python -m skewer_ml.worker
 ```
 
 ```bash
-cd assistant && uv run uvicorn skewer_assistant.app:app --port 8090
+cd services/assistant && uv run uvicorn skewer_assistant.app:app --port 8090
 ```
 
 `docker compose up` starts the database, API, workers and assistant together.
@@ -129,19 +130,19 @@ cd assistant && uv run uvicorn skewer_assistant.app:app --port 8090
 ## Tests
 
 ```bash
-cd backend && TEST_DATABASE_URL="postgres://skewer:skewer@localhost:5432/skewer?sslmode=disable" go test -race ./...
+cd apps/api && TEST_DATABASE_URL="postgres://skewer:skewer@localhost:5432/skewer?sslmode=disable" go test -race ./...
 ```
 
 ```bash
-cd frontend && npm run typecheck && npx eslint . && npm test && npm run build
+cd apps/web && npm run typecheck && npx eslint . && npm test && npm run build
 ```
 
 ```bash
-cd ml && TEST_DATABASE_URL=postgres://skewer:skewer@localhost:5432/skewer uv run pytest -q
+cd services/ml && TEST_DATABASE_URL=postgres://skewer:skewer@localhost:5432/skewer uv run pytest -q
 ```
 
 ```bash
-cd assistant && uv run pytest -q
+cd services/assistant && uv run pytest -q
 ```
 
 Tests use fixtures and fakes for Lichess, Chess.com and the language model; the deep check is tested with a fake engine. CI runs all four suites on every pull request.
@@ -158,6 +159,6 @@ Tests use fixtures and fakes for Lichess, Chess.com and the language model; the 
 ## Licences of data and libraries
 
 - Games: Lichess API and database (CC0), Chess.com public API.
-- Opening names: [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0). Opening text: Wikibooks Chess Opening Theory (CC BY-SA 4.0), see `assistant/corpus/README.md`.
+- Opening names: [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0). Opening text: Wikibooks Chess Opening Theory (CC BY-SA 4.0), see `services/assistant/corpus/README.md`.
 - Puzzles for the tactic model: Lichess puzzle database (CC0).
 - Browser libraries avoid GPL code: react-chessboard (MIT), chess.js (BSD-2), onnxruntime-web (MIT). Stockfish (GPL-3) runs only as a separate server process.

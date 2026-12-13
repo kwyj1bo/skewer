@@ -2,7 +2,7 @@
 
 Every number on this page comes from a command in this repo. The command is given above each table. Numbers marked *synthetic* come from hand-written test sets, not from real users.
 
-All runs: Apple M-series laptop (10 cores, 24 GB), PyTorch MPS for training, CPU for inference. The raw outputs are in `ml/results/` and `assistant/eval/`.
+All runs: Apple M-series laptop (10 cores, 24 GB), PyTorch MPS for training, CPU for inference. The raw outputs are in `services/ml/results/` and `assistant/eval/`.
 
 ## 1. Human-move networks (one per rating band)
 
@@ -11,11 +11,11 @@ Data: the Lichess standard games dump for November 2026, streamed through `skewe
 Model: ResNet, 6 blocks × 64 channels with squeeze-excitation, 585k parameters. Policy head over 4096 from-to moves (board mirrored to the side to move) and a win/draw/loss head.
 
 ```
-cd ml
+cd services/ml
 curl -s https://database.lichess.org/standard/lichess_db_standard_rated_2026-11.pgn.zst \
   | zstd -dc | uv run python -m skewer_ml.etl --out data/bands --per-band 4000000
 uv run python -m skewer_ml.train --band 1100   # and 1500, 1900
-uv run python -m skewer_ml.evaluate            # writes runs/eval.json (copy: ml/results/eval.json)
+uv run python -m skewer_ml.evaluate            # writes runs/eval.json (copy: services/ml/results/eval.json)
 ```
 
 ### Move matching on the test split (top-1 accuracy, 20,000 positions per band)
@@ -38,7 +38,7 @@ Stockfish was checked on 2,000 positions per band (depth 10), the networks on 20
 | 1500 | 0.802 | 0.888 | 0.012 |
 | 1900 | 0.851 | 0.929 | 0.009 |
 
-### Validation during training (`ml/runs/base-*/metrics.json`)
+### Validation during training (`services/ml/runs/base-*/metrics.json`)
 
 | Band | Top-1 | Top-3 | Policy NLL | Steps |
 |---|---|---|---|---|
@@ -52,7 +52,7 @@ Stockfish was checked on 2,000 positions per band (depth 10), the networks on 20
 uv run python -m skewer_ml.export --run runs/base-1500 --name base-1500 --data "data/bands/1500/*.parquet"
 ```
 
-Static int8 quantisation (onnxruntime, QDQ, per-channel weights, calibrated on 2,048 training positions), checked on 4,000 validation positions. The registry is `ml/models/registry.json`.
+Static int8 quantisation (onnxruntime, QDQ, per-channel weights, calibrated on 2,048 training positions), checked on 4,000 validation positions. The registry is `services/ml/models/registry.json`.
 
 | Model | fp32 size | int8 size | fp32 move match | int8 move match | Same top move | fp32 ms | int8 ms |
 |---|---|---|---|---|---|---|---|
@@ -60,7 +60,7 @@ Static int8 quantisation (onnxruntime, QDQ, per-channel weights, calibrated on 2
 | base-1500 | 2.37 MB | 0.74 MB | 39.9% | 40.1% | 92.1% | 0.34 | 0.19 |
 | base-1900 | 2.37 MB | 0.74 MB | 41.6% | 41.6% | 92.0% | 0.34 | 0.19 |
 
-Latency is one position, batch 1, CPU, onnxruntime in Python. int8 is 3.2× smaller and loses at most 0.4 points of move match. The browser runs the same files with onnxruntime-web. The TypeScript encoder is checked against a Python fixture (`frontend/lib/__tests__`), so the browser and Python give the same numbers.
+Latency is one position, batch 1, CPU, onnxruntime in Python. int8 is 3.2× smaller and loses at most 0.4 points of move match. The browser runs the same files with onnxruntime-web. The TypeScript encoder is checked against a Python fixture (`apps/web/lib/__tests__`), so the browser and Python give the same numbers.
 
 ## 3. Playing strength (no search)
 
@@ -96,7 +96,7 @@ The base model for the player's rating band is copied, the stem and first 3 bloc
 
 Every finished scout starts this by default (unless the player got a bot in the last 7 days), and so does opening the practice board for a player with no bot. The practice board shows the time left, estimated from the timings below. Training first downloads up to 2,000 of the player's games in that time class (`bot.fetch`, about 40 s for 2,000 Chess.com games; no engine analysis is needed because only their moves are used), then queues `ml.bot`. Top-3 for M4rpheus went from 67.1% to 70.7%.
 
-**Playing strength.** The network does no search, so sampling from it alone blunders far more often than the player. In play, the browser checks the bot's likely moves (up to 6) with Stockfish and plays a mistake (a move that loses 20%+ winning chances) only with the player's own measured error rate for that phase, from their scout (M4rpheus blitz: 6.8% of opening moves, 19.7% middlegame, 11.1% endgame). Otherwise it plays one of their likely sound moves, chosen by the bot's probabilities (`frontend/lib/bot/guard.ts`).
+**Playing strength.** The network does no search, so sampling from it alone blunders far more often than the player. In play, the browser checks the bot's likely moves (up to 6) with Stockfish and plays a mistake (a move that loses 20%+ winning chances) only with the player's own measured error rate for that phase, from their scout (M4rpheus blitz: 6.8% of opening moves, 19.7% middlegame, 11.1% endgame). Otherwise it plays one of their likely sound moves, chosen by the bot's probabilities (`apps/web/lib/bot/guard.ts`).
 
 The gain is small for hikaru. Hikaru is rated about 3,400, far above the highest band, so 300 games move a 1900-band network only a little. Players inside a band are the intended use. These style numbers are measured on one player only; treat them as a demonstration, not a benchmark.
 
@@ -104,7 +104,7 @@ The gain is small for hikaru. Hikaru is rated about 3,400, far above the highest
 
 ```
 uv run python -m skewer_ml.puzzles etl         # 600,000 Lichess puzzles
-uv run python -m skewer_ml.puzzles train       # runs/themes/metrics.json (copy: ml/results/themes-v1.json)
+uv run python -m skewer_ml.puzzles train       # runs/themes/metrics.json (copy: services/ml/results/themes-v1.json)
 ```
 
 A multi-label classifier for 26 Lichess puzzle themes on top of the 1500-band trunk, with a 64-dimension embedding layer. 570,202 training puzzles, 20,000 held out (by a hash of the puzzle id).
@@ -116,7 +116,7 @@ A multi-label classifier for 26 Lichess puzzle themes on top of the 1500-band tr
 | Best themes (AP) | mate 0.92, back-rank mate 0.87, mate in 1 0.81, kingside attack 0.81 |
 | Weakest themes (AP) | interference 0.04, clearance 0.13, removing the defender 0.16 |
 
-**Per-theme thresholds.** Training used `pos_weight` (rare themes weighted up to 20x), which raises every probability. A fixed 0.5 threshold then marked 16.9% of (puzzle, theme) pairs, but only 7.3% are true labels. `uv run python -m skewer_ml.puzzles calibrate` picks, for each theme, the threshold with the best F1 on the held-out puzzles and stores it in the checkpoint. The calibrated thresholds (0.48–0.92) mark 8.3% of pairs, with macro F1 0.49 (`ml/results/themes-calibration.json`). On a 539-mistake scout (hikaru, Chess.com blitz), "missed a fork" fell from 50% of mistakes at 0.5 to 29% with calibration.
+**Per-theme thresholds.** Training used `pos_weight` (rare themes weighted up to 20x), which raises every probability. A fixed 0.5 threshold then marked 16.9% of (puzzle, theme) pairs, but only 7.3% are true labels. `uv run python -m skewer_ml.puzzles calibrate` picks, for each theme, the threshold with the best F1 on the held-out puzzles and stores it in the checkpoint. The calibrated thresholds (0.48–0.92) mark 8.3% of pairs, with macro F1 0.49 (`services/ml/results/themes-calibration.json`). On a 539-mistake scout (hikaru, Chess.com blitz), "missed a fork" fell from 50% of mistakes at 0.5 to 29% with calibration.
 
 **Groups of similar mistakes.** HDBSCAN came first. On the real mistakes it put about 70% of the points into one group and called the rest noise, so it named nothing useful. The report now uses KMeans on the unit embeddings, with k from 3 to 8 picked by cosine silhouette (seeded). The silhouette is low (0.24 on the scout above), so the report shows it and calls the groups tendencies. The three groups found: middlegame forks and discovered attacks; endgame mating patterns; middlegame exposed-king positions.
 
@@ -125,8 +125,8 @@ Known limit: the model learned on puzzles, and real mistake positions are not pu
 ## 6. Opening retrieval (RAG)
 
 ```
-cd assistant
-uv run python -m skewer_assistant.rag_eval      # output: assistant/eval/rag-results.txt
+cd services/assistant
+uv run python -m skewer_assistant.rag_eval      # output: services/assistant/eval/rag-results.txt
 ```
 
 Corpus: 4,310 passages (3,865 from lichess-org/chess-openings, 445 from Wikibooks Chess Opening Theory). Golden set: 30 hand-written queries (*synthetic*). 20 name an opening, 10 give only a position (moves or FEN).
@@ -145,7 +145,7 @@ Text retrievers cannot find an opening from a position (0.10). An exact match on
 ## 7. Assistant golden set
 
 ```
-cd assistant
+cd services/assistant
 uv run python -m skewer_assistant.evaluate --out eval/results-fake.json
 ```
 
