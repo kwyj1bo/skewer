@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/* Design tokens. Dark teal surfaces, mint accent; semantic colours for the
+   opponent's results: win/draw/loss are always from the scouted player's view. */
+@theme {
+	--color-ink: #152123;
+	--color-surface: #182527;
+	--color-panel: #1d2d2e;
+	--color-raised: #233536;
+	--color-line: #2a3c3b;
+	--color-mint: #1dd5a0;
+	--color-mint-strong: #17c592;
+	--color-on-mint: #07272e;
+	--color-fg: #e9f3f0;
+	--color-soft: #b9cfca;
+	--color-muted: #8fb3aa;
+	--color-faint: #6f918a;
+	--color-win: #4fd39b;
+	--color-draw: #9fb3ae;
+	--color-loss: #ff8a7a;
+	--color-warn: #ffd27a;
+}
+
+:root {
+	color-scheme: dark;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+}
+
+body {
+	min-height: 100vh;
+	background: #182527;
+}
+
+/* Focus ring for keyboard users on custom controls. */
+:where(button, a, [role="tab"], input, select):focus-visible {
+	outline: 2px solid var(--color-mint);
+	outline-offset: 2px;
+}
+
+.tabular {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Printing the battle plan: dark panels on white paper. */
+@media print {
+	* { color: #111 !important; background: transparent !important; border-color: #bbb !important; box-shadow: none !important; }
+	section, details { break-inside: avoid; }
+}

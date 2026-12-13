@@ -1,0 +1,100 @@
+{
+  "models": [
+    {
+      "name": "base-1100",
+      "file": "base-1100.onnx",
+      "sha256": "f9857b176690978bcdb52bd63c5f9667868ab9f23af40025a77faf11b1b77c22",
+      "bytes": 737955,
+      "created": "2026-12-10T20:53:34+00:00",
+      "config": {
+        "blocks": 6,
+        "channels": 64,
+        "se": true
+      },
+      "train_positions": 3840023,
+      "val": {
+        "top1": 0.4153157979989284,
+        "top3": 0.6755049403790323,
+        "policy_nll": 2.0251846460822733,
+        "value_nll": 0.7880899647084668,
+        "positions": 80257,
+        "step": 7500
+      },
+      "export": {
+        "name": "base-1100",
+        "fp32_bytes": 2371561,
+        "int8_bytes": 737955,
+        "fp32_ms": 0.324,
+        "int8_ms": 0.192,
+        "int8_top1_agreement": 0.93125,
+        "checked_positions": 4000,
+        "fp32_move_match": 0.41225,
+        "int8_move_match": 0.40775
+      }
+    },
+    {
+      "name": "base-1500",
+      "file": "base-1500.onnx",
+      "sha256": "9a47b4de456d0a0db3c85e176a1099d3d4f47e438fa0f3f2cabb1ff68034f1b7",
+      "bytes": 737928,
+      "created": "2026-12-11T00:49:56+00:00",
+      "config": {
+        "blocks": 6,
+        "channels": 64,
+        "se": true
+      },
+      "train_positions": 3839749,
+      "val": {
+        "top1": 0.41258868473712934,
+        "top3": 0.6723303620156449,
+        "policy_nll": 2.0296482118797754,
+        "value_nll": 0.749464029089257,
+        "positions": 82455,
+        "step": 7499
+      },
+      "export": {
+        "name": "base-1500",
+        "fp32_bytes": 2371561,
+        "int8_bytes": 737928,
+        "fp32_ms": 0.337,
+        "int8_ms": 0.185,
+        "int8_top1_agreement": 0.921,
+        "checked_positions": 4000,
+        "fp32_move_match": 0.399,
+        "int8_move_match": 0.4005
+      }
+    },
+    {
+      "name": "base-1900",
+      "file": "base-1900.onnx",
+      "sha256": "e76a6dd66533b5988088208ad17eae76e17be9866814cabf2edff3cfa7b5b555",
+      "bytes": 737955,
+      "created": "2026-12-11T00:50:01+00:00",
+      "config": {
+        "blocks": 6,
+        "channels": 64,
+        "se": true
+      },
+      "train_positions": 3834329,
+      "val": {
+        "top1": 0.4109296726119156,
+        "top3": 0.6766058448301439,
+        "policy_nll": 2.0172154536042717,
+        "value_nll": 0.8353774890514633,
+        "positions": 87633,
+        "step": 7488
+      },
+      "export": {
+        "name": "base-1900",
+        "fp32_bytes": 2371561,
+        "int8_bytes": 737955,
+        "fp32_ms": 0.335,
+        "int8_ms": 0.189,
+        "int8_top1_agreement": 0.91975,
+        "checked_positions": 4000,
+        "fp32_move_match": 0.41575,
+        "int8_move_match": 0.416
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "model": "runs/base-1100/model.pt",
+  "levels": {
+    "1350": {
+      "games": 40,
+      "score": 0.1
+    },
+    "1600": {
+      "games": 40,
+      "score": 0.0
+    },
+    "1850": {
+      "games": 40,
+      "score": 0.0
+    }
+  },
+  "elo_estimate": 915.0,
+  "games": 120,
+  "movetime": 0.05,
+  "note": "Stockfish UCI_Elo scale (CCRL-calibrated), model samples T=1 top-8, no search"
+}
