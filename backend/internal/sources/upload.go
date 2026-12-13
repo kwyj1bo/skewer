@@ -3,6 +3,7 @@ package sources
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"iter"
 	"strconv"
 	"strings"
 	"time"
@@ -12,13 +13,17 @@ import (
 // or a manual Chess.com export) into games. Each game's ID is a hash of its
 // tags and moves, so uploading the same file twice adds nothing.
 func ParseUploadedPGN(data string) []Game {
+	return parseUploadedPGN(strings.Lines(data))
+}
+
+func parseUploadedPGN(lines iter.Seq[string]) []Game {
 	var games []Game
-	for _, pg := range SplitPGN(data) {
+	for pg := range pgnGames(lines) {
 		if pg.Tags["SetUp"] == "1" || (pg.Tags["Variant"] != "" && !strings.EqualFold(pg.Tags["Variant"], "standard")) {
 			continue
 		}
-		sans := MovetextSANs(pg.Movetext)
-		if len(sans) == 0 {
+		sans, clocks := parseMovetext(pg.Movetext)
+		if len(sans) == 0 || len(sans) > 1000 {
 			continue
 		}
 		sum := sha256.Sum256([]byte(pg.Tags["White"] + "|" + pg.Tags["Black"] + "|" + pg.Tags["Date"] + "|" + strings.Join(sans, " ")))
@@ -33,29 +38,26 @@ func ParseUploadedPGN(data string) []Game {
 			Result:      pg.Tags["Result"],
 			Termination: pg.Tags["Termination"],
 			SAN:         sans,
+			ClocksCS:    clocks,
 		}
 		if !strings.HasPrefix(g.URL, "http") {
 			g.URL = ""
 		}
+		g.TimeClass = TimeClassical // most PGN uploads are over-the-board games
 		if g.TimeControl != "" && g.TimeControl != "?" && g.TimeControl != "-" {
-			g.TimeClass = TimeClassFromControl(g.TimeControl)
-		} else {
-			g.TimeClass = TimeClassical // most PGN uploads are over-the-board games
+			if tc := TimeClassFromControl(g.TimeControl); tc != "" {
+				g.TimeClass = tc
+			}
 		}
 		if d, err := time.Parse("2006.01.02", pg.Tags["Date"]); err == nil {
 			g.PlayedAt = d.UTC()
 		} else {
 			g.PlayedAt = time.Now().UTC()
 		}
-		clocks := ClocksFromPGN(pg.Movetext)
-		g.ClocksCS = make([]int, len(sans))
-		for i := range g.ClocksCS {
-			g.ClocksCS[i] = -1
-			if i < len(clocks) {
-				g.ClocksCS[i] = clocks[i]
-			}
-		}
 		games = append(games, g)
+		if len(games) >= 2000 {
+			break
+		}
 	}
 	return games
 }

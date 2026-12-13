@@ -77,6 +77,9 @@ func run(log *slog.Logger) error {
 		Log:      log,
 		BotGames: cfg.BotTrainGames,
 	}
+	if cfg.DeepDepth > 0 {
+		svc.Deep = &scout.Deep{Engine: engines, Name: engines.Version(), Cache: svc.Store, Depth: cfg.DeepDepth, Workers: engines.Size()}
+	}
 	watcher := &watch.Service{Pool: pool, Log: log, Hour: cfg.WatchlistHourUTC}
 	handlers := svc.Handlers()
 	for k, h := range watcher.Handlers() {
@@ -88,7 +91,13 @@ func run(log *slog.Logger) error {
 	runner := &queue.Runner{
 		Pool: pool, Log: log, ID: fmt.Sprintf("%s-%d", host, os.Getpid()),
 		Concurrency: cfg.WorkerConcurrency, Lease: cfg.JobLease, Handlers: handlers,
-		Hooks: queue.Hooks{OnDone: func(kind string, d time.Duration, outcome string) {
+		// No job may run forever: a stalled download or a hung engine would
+		// hold a worker slot and its lease indefinitely.
+		JobTimeout:   30 * time.Minute,
+		KindTimeouts: map[string]time.Duration{scout.KindDeep: 10 * time.Minute},
+		Hooks: queue.Hooks{OnDead: func(ctx context.Context, job queue.Job, err error) {
+			scout.FailOnDead(ctx, svc.Store, log, job, err)
+		}, OnDone: func(kind string, d time.Duration, outcome string) {
 			metrics.Jobs.WithLabelValues(kind, outcome).Inc()
 			metrics.JobSeconds.WithLabelValues(kind).Observe(d.Seconds())
 		}},

@@ -27,6 +27,30 @@ type Scout struct {
 	FinishedAt *time.Time      `json:"finishedAt,omitempty"`
 }
 
+// EnrichmentJobs returns the state of the jobs that add to a finished report
+// (deep check, patterns), keyed by job kind: queued, running, done or dead.
+// A kind with no job row (never queued, or reaped after a week) is absent.
+func (s *Store) EnrichmentJobs(ctx context.Context, scoutID string, kinds []string) (map[string]string, error) {
+	keys := make([]string, len(kinds))
+	for i, k := range kinds {
+		keys[i] = k + ":" + scoutID
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT DISTINCT ON (kind) kind, status FROM jobs WHERE dedupe_key = ANY($1) ORDER BY kind, id DESC`, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, st string
+		if err := rows.Scan(&k, &st); err != nil {
+			return nil, err
+		}
+		out[k] = st
+	}
+	return out, rows.Err()
+}
+
 // ScoutEventsChannel is the Postgres NOTIFY channel for scout progress.
 const ScoutEventsChannel = "scout_events"
 
@@ -78,11 +102,16 @@ func UpdateScout(ctx context.Context, db DB, id, status string, progress float64
 	return err
 }
 
-// FinishScout stores the report snapshot (the read model) and marks it done.
-func FinishScout(ctx context.Context, db DB, id string, report []byte, gamesUpTo *time.Time) error {
+// FinishScout stores the report snapshot (the read model), the manifest of
+// games it was built from, and marks it done.
+func FinishScout(ctx context.Context, db DB, id string, report []byte, gamesUpTo *time.Time, gameIDs []int64) error {
 	_, err := db.Exec(ctx, `UPDATE scouts SET status = 'done', progress = 1, message = 'Report ready', report = $2,
 		games_up_to = $3, finished_at = now(), updated_at = now() WHERE id::text = $1`, id, report, gamesUpTo)
 	if err != nil {
+		return err
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO scout_games (scout_id, game_id) SELECT $1::uuid, unnest($2::bigint[]) ON CONFLICT DO NOTHING`,
+		id, gameIDs); err != nil {
 		return err
 	}
 	_, err = db.Exec(ctx, `SELECT pg_notify($1, $2)`, ScoutEventsChannel, id)

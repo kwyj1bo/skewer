@@ -61,3 +61,16 @@ The main design choices, the options that were rejected, and why.
 ## Process
 
 **`main` is not touched by the v2 work.** `main` deploys the live site. All v2 work goes through pull requests into the `v2` branch with CI green, and `v2` reaches `main` through one reviewed pull request.
+
+## v3: preparation workspace (December 2026)
+
+- **Two-stage analysis instead of a deeper first pass.** Depth 12 on every position keeps a 100-game scout near one minute on six engines; only the 40 positions a user studies closely are searched again at depth 18 with several lines. Measured: 2.9% of reported mistakes were not confirmed.
+- **Puzzles accept every near-best move.** A position after a mistake often has several winning replies. Calling one of them "the" answer would teach engine preferences, not chess. The margin is Lichess's inaccuracy threshold (0.1).
+- **A manifest per report.** An audit found that mistake patterns were computed from all of a player's stored games, whatever the report's filters. Storing the report's game ids is simpler than re-deriving the set from filters later, and it survives new downloads.
+- **Opening tree inside the report.** A per-position API would be more flexible, but the tree is small (a few hundred nodes) and keeping it in the snapshot means the explorer can never disagree with the report.
+- **Shrinkage for "lines to prepare".** Lines are ranked by reach × (their usual score − shrunk score in the line), with 6 pseudo-games at their usual score and a 5-point floor. Without shrinkage, 2 losses in a rare line ranked above a real weakness over 20 games.
+- **Deterministic battle plan.** The plan is computed from the report. The language-model write-up stays optional and separate, so the core works without an API key and every line traces to a count.
+- **Recent scouts in the browser only.** A server-side "recently scouted" list would publish who is preparing against whom.
+- **Lines are judged against the ratings, not the player's average.** Each tree node stores the sum of Elo-expected scores over its rated games. A line is a target when the player scores clearly below what the opponents' ratings predict there; the player's usual score with that colour is the fallback when under 80% of the line's games are rated. Before this, a line where a player happened to meet stronger opponents looked like a weakness. Overview, the Openings lab and the Battle plan share this one ranking.
+- **Enrichment state is part of the API.** A finished scout reports the state of its `scout.deep` and `ml.patterns` jobs, so the UI can say "failed, try again" or "turned off" instead of waiting forever.
+- **Study data stays in the browser.** Saved lines, puzzle progress (first try vs later) and "your username" are in localStorage: useful without an account, and nothing about who prepares against whom reaches the server.

@@ -446,7 +446,10 @@ type MoveCount struct {
 }
 
 // MovesAt returns what a player played in a position, most frequent first.
-func (s *Store) MovesAt(ctx context.Context, playerID, hash int64, timeClass string) ([]MoveCount, error) {
+//
+// With a scoutID, only the games of that report count (its manifest), so the
+// practice board and opening explorer agree with the report's numbers.
+func (s *Store) MovesAt(ctx context.Context, playerID, hash int64, timeClass, scoutID string) ([]MoveCount, error) {
 	q := `SELECT m.move_uci, min(m.move_san), count(*),
 	             avg(CASE WHEN g.result = '1/2-1/2' THEN 0.5
 	                      WHEN (g.result = '1-0') = m.white_moved THEN 1 ELSE 0 END),
@@ -455,8 +458,12 @@ func (s *Store) MovesAt(ctx context.Context, playerID, hash int64, timeClass str
 	      WHERE m.mover_id = $1 AND m.hash_before = $2`
 	args := []any{playerID, hash}
 	if timeClass != "" && timeClass != "all" {
-		q += ` AND g.time_class = $3`
 		args = append(args, timeClass)
+		q += fmt.Sprintf(` AND g.time_class = $%d`, len(args))
+	}
+	if scoutID != "" {
+		args = append(args, scoutID)
+		q += fmt.Sprintf(` AND m.game_id IN (SELECT game_id FROM scout_games WHERE scout_id::text = $%d)`, len(args))
 	}
 	q += ` GROUP BY m.move_uci ORDER BY count(*) DESC, max(g.played_at) DESC`
 	rows, err := s.Pool.Query(ctx, q, args...)

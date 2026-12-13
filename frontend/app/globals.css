@@ -1,5 +1,26 @@
 @import "tailwindcss";
 
+/* Design tokens. Dark teal surfaces, mint accent; semantic colours for the
+   opponent's results: win/draw/loss are always from the scouted player's view. */
+@theme {
+	--color-ink: #152123;
+	--color-surface: #182527;
+	--color-panel: #1d2d2e;
+	--color-raised: #233536;
+	--color-line: #2a3c3b;
+	--color-mint: #1dd5a0;
+	--color-mint-strong: #17c592;
+	--color-on-mint: #07272e;
+	--color-fg: #e9f3f0;
+	--color-soft: #b9cfca;
+	--color-muted: #8fb3aa;
+	--color-faint: #6f918a;
+	--color-win: #4fd39b;
+	--color-draw: #9fb3ae;
+	--color-loss: #ff8a7a;
+	--color-warn: #ffd27a;
+}
+
 :root {
 	color-scheme: dark;
 }
@@ -19,23 +40,18 @@ body {
 	background: #182527;
 }
 
-@keyframes page-rise-in {
-	from {
-		opacity: 0;
-		transform: translateY(88px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
+/* Focus ring for keyboard users on custom controls. */
+:where(button, a, [role="tab"], input, select):focus-visible {
+	outline: 2px solid var(--color-mint);
+	outline-offset: 2px;
 }
 
-.page-rise-in {
-	animation: page-rise-in 1200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.tabular {
+	font-variant-numeric: tabular-nums;
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.page-rise-in {
-		animation: none;
-	}
+/* Printing the battle plan: dark panels on white paper. */
+@media print {
+	* { color: #111 !important; background: transparent !important; border-color: #bbb !important; box-shadow: none !important; }
+	section, details { break-inside: avoid; }
 }

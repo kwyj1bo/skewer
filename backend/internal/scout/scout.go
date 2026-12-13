@@ -53,6 +53,8 @@ type Service struct {
 	Now      func() time.Time
 	// BotGames is how many games bot.fetch downloads before training a bot.
 	BotGames int
+	// Deep re-checks the reported mistakes deeper and builds puzzles (nil = off).
+	Deep *Deep
 }
 
 func (s *Service) Handlers() map[string]queue.Handler {
@@ -60,6 +62,7 @@ func (s *Service) Handlers() map[string]queue.Handler {
 		KindFetch:    s.handleFetch,
 		KindAnalyse:  s.handleAnalyse,
 		KindBotFetch: s.handleBotFetch,
+		KindDeep:     s.handleDeep,
 	}
 }
 
@@ -301,6 +304,14 @@ func (s *Service) handleAnalyse(ctx context.Context, job queue.Job) error {
 			Evals: evals, BestMoves: best, FENs: fens, Now: s.now().UTC()})
 	}
 
+	// Engine failures are logged and skipped above; a report that scored
+	// too few moves would look complete while saying little, so it fails
+	// instead (the job is not retried: the user can start a new scout).
+	if r := res.Report; r.PlayerMoves > 0 && r.ScoredMoves*2 < r.PlayerMoves {
+		s.Log.Warn("engine coverage too low", "scout", sc.ID, "scored", r.ScoredMoves, "moves", r.PlayerMoves)
+		return store.FailScout(ctx, pool, sc.ID, fmt.Sprintf("The engine scored only %d of %d moves. Please try again.", r.ScoredMoves, r.PlayerMoves))
+	}
+
 	gameIDs := make([]int64, len(games))
 	for i, g := range games {
 		gameIDs[i] = g.ID
@@ -314,7 +325,11 @@ func (s *Service) handleAnalyse(ctx context.Context, job queue.Job) error {
 	}
 	upTo := games[0].PlayedAt
 	return s.Store.InTx(ctx, func(tx pgx.Tx) error {
-		if err := store.FinishScout(ctx, tx, sc.ID, body, &upTo); err != nil {
+		if err := store.FinishScout(ctx, tx, sc.ID, body, &upTo, gameIDs); err != nil {
+			return err
+		}
+		// Deep check of the reported mistakes and training puzzles (deep.go).
+		if _, err := EnqueueDeep(ctx, tx, sc.ID); err != nil {
 			return err
 		}
 		// Pattern clustering runs in the Python worker when it is deployed;
@@ -426,4 +441,23 @@ func (s *Service) evalOne(ctx context.Context, h int64, fen string) (store.Store
 		e.Depth = s.Depth
 	}
 	return e, s.Store.PutEval(ctx, h, e)
+}
+
+// FailOnDead marks the scout failed when its fetch or analysis job is
+// dead-lettered, so the user sees an error instead of a progress bar that
+// never moves. Other job kinds only enrich a finished report.
+func FailOnDead(ctx context.Context, st *store.Store, log *slog.Logger, job queue.Job, cause error) {
+	if job.Kind != KindFetch && job.Kind != KindAnalyse {
+		return
+	}
+	p, err := decode(job)
+	if err != nil {
+		return
+	}
+	sc, err := st.Scout(ctx, p.ScoutID)
+	if err != nil || sc.Status == "done" || sc.Status == "failed" {
+		return
+	}
+	log.Error("scout failed: job dead", "scout", p.ScoutID, "kind", job.Kind, "err", cause)
+	_ = store.FailScout(ctx, st.Pool, p.ScoutID, "Something went wrong while building the report. Please try again.")
 }

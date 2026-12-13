@@ -73,6 +73,33 @@ func Wilson(p float64, n int) (float64, float64) {
 	return math.Max(0, centre-half), math.Min(1, centre+half)
 }
 
+// GapRecord is the player's record against one band of rating differences.
+type GapRecord struct {
+	Label  string `json:"label"` // e.g. "100+ higher"
+	Record Record `json:"record"`
+}
+
+// gapBands are the opponent-minus-player rating bands, lowest first.
+var gapBands = []struct {
+	label  string
+	lo, hi int // lo inclusive, hi exclusive
+}{
+	{"200+ lower", math.MinInt, -200},
+	{"100–200 lower", -200, -100},
+	{"within 100", -100, 101},
+	{"100–200 higher", 101, 201},
+	{"200+ higher", 201, math.MaxInt},
+}
+
+func gapBand(diff int) int {
+	for i, b := range gapBands {
+		if diff >= b.lo && diff < b.hi {
+			return i
+		}
+	}
+	return 2
+}
+
 type OpeningLine struct {
 	Family   string   `json:"family"`
 	Name     string   `json:"name"` // most common full name in the family
@@ -164,18 +191,25 @@ type Priority struct {
 }
 
 type Report struct {
-	Version       int            `json:"version"`
-	GeneratedAt   time.Time      `json:"generatedAt"`
-	Player        store.Player   `json:"player"`
-	TimeClass     string         `json:"timeClass"`
-	GamesAnalysed int            `json:"gamesAnalysed"`
-	GamesWithEval int            `json:"gamesWithEval"`
-	From          *time.Time     `json:"from,omitempty"`
-	To            *time.Time     `json:"to,omitempty"`
-	Overall       Record         `json:"overall"`
-	AsWhite       Record         `json:"asWhite"`
-	AsBlack       Record         `json:"asBlack"`
-	AvgOppRating  int            `json:"avgOpponentRating"`
+	Version       int          `json:"version"`
+	GeneratedAt   time.Time    `json:"generatedAt"`
+	Player        store.Player `json:"player"`
+	TimeClass     string       `json:"timeClass"`
+	GamesAnalysed int          `json:"gamesAnalysed"`
+	GamesWithEval int          `json:"gamesWithEval"`
+	// Coverage: the player's moves, and how many had engine scores on both
+	// sides of the move. Judged numbers only describe the scored moves.
+	PlayerMoves  int        `json:"playerMoves"`
+	ScoredMoves  int        `json:"scoredMoves"`
+	From         *time.Time `json:"from,omitempty"`
+	To           *time.Time `json:"to,omitempty"`
+	Overall      Record     `json:"overall"`
+	AsWhite      Record     `json:"asWhite"`
+	AsBlack      Record     `json:"asBlack"`
+	AvgOppRating int        `json:"avgOpponentRating"`
+	// ByRatingGap splits results by the opponent's rating minus the player's
+	// (both at the time of the game).
+	ByRatingGap   []GapRecord    `json:"byRatingGap"`
 	Accuracy      *float64       `json:"accuracy,omitempty"`
 	OpeningsWhite []*OpeningLine `json:"openingsAsWhite"`
 	OpeningsBlack []*OpeningLine `json:"openingsAsBlack"`
@@ -188,7 +222,12 @@ type Report struct {
 	Priorities    []Priority     `json:"priorities"`
 	Avoid         []Priority     `json:"avoid"`
 	Insights      []string       `json:"insights"`
-	Patterns      any            `json:"patterns"` // null until the ML worker (ml.patterns) fills it in
+	// Tree is the opening tree of the report's games, one per colour the
+	// player had: every line reached in at least TreeMinGames games, up to
+	// TreePlies plies. Both sides' moves are in it.
+	Tree     *Trees `json:"tree,omitempty"`
+	Patterns any    `json:"patterns"` // null until the ML worker (ml.patterns) fills it in
+	Deep     any    `json:"deep"`     // null until the scout.deep job fills it in
 }
 
 // Result is the report plus the judged moves to store.
@@ -254,6 +293,8 @@ func Build(in Input) Result {
 	repliesB := map[string]map[string]*Record{}
 	var mistakes []store.Mistake
 	var outs []MistakeOut
+	trees := &Trees{White: newTreeNode(), Black: newTreeNode()}
+	gaps := make([]Record, len(gapBands))
 	var oppSum, oppN int
 	var accTotal float64
 	var accN int
@@ -273,6 +314,13 @@ func Build(in Input) Result {
 		if opp > 0 {
 			oppSum += opp
 			oppN++
+		}
+		mine := g.WhiteRating
+		if !white {
+			mine = g.BlackRating
+		}
+		if opp > 0 && mine > 0 {
+			gaps[gapBand(opp-mine)].add(pts)
 		}
 		if rep.To == nil || g.PlayedAt.After(*rep.To) {
 			t := g.PlayedAt
@@ -325,6 +373,16 @@ func Build(in Input) Result {
 			repliesB[w1][b1].add(pts)
 		}
 
+		tree := trees.Black
+		if white {
+			tree = trees.White
+		}
+		exp := -1.0
+		if mine := g.WhiteRating + g.BlackRating - opp; opp > 0 && mine > 0 {
+			exp = ExpectedScore(mine, opp)
+		}
+		tree.add(g, pts, exp)
+
 		// Move-by-move judgement.
 		base := sources.BaseSeconds(g.TimeControl) * 100
 		prevClock := base
@@ -347,6 +405,7 @@ func Build(in Input) Result {
 			if !mine {
 				continue
 			}
+			rep.PlayerMoves++
 			clockBefore := prevClock
 			if m.ClockCS != nil {
 				prevClock = *m.ClockCS
@@ -359,6 +418,7 @@ func Build(in Input) Result {
 				continue
 			}
 			haveEvals = true
+			rep.ScoredMoves++
 			drop := chessx.MoverDrop(before, after, white)
 			j := chessx.Judge(drop)
 			acc := chessx.MoveAccuracy(before, after, white)
@@ -425,6 +485,11 @@ func Build(in Input) Result {
 		}
 	}
 
+	rep.ByRatingGap = make([]GapRecord, len(gapBands))
+	for i := range gaps {
+		gaps[i].finish()
+		rep.ByRatingGap[i] = GapRecord{Label: gapBands[i].label, Record: gaps[i]}
+	}
 	rep.Overall.finish()
 	rep.AsWhite.finish()
 	rep.AsBlack.finish()
@@ -472,6 +537,9 @@ func Build(in Input) Result {
 	if rep.Mistakes == nil {
 		rep.Mistakes = []MistakeOut{}
 	}
+	trees.White.prune()
+	trees.Black.prune()
+	rep.Tree = trees
 	rep.Priorities, rep.Avoid = priorities(rep)
 	rep.Insights = insights(rep)
 	return Result{Report: rep, Mistakes: mistakes}
@@ -626,47 +694,75 @@ func confidence(high, medium bool) string {
 	return "low"
 }
 
+// phaseInsight compares the middlegame with the endgame. The opening is left
+// out: many opening moves are memorised, so its low error rate says little
+// about skill. A claim needs enough moves in both phases and a clear gap.
+func phaseInsight(phases []*PhaseStats) string {
+	var mid, end *PhaseStats
+	for _, ps := range phases {
+		switch ps.Phase {
+		case string(chessx.PhaseMiddlegame):
+			mid = ps
+		case string(chessx.PhaseEndgame):
+			end = ps
+		}
+	}
+	if mid == nil || end == nil || mid.Moves < 150 || end.Moves < 150 {
+		return ""
+	}
+	worse, better := mid, end
+	if end.ErrorsPer100 > mid.ErrorsPer100 {
+		worse, better = end, mid
+	}
+	if better.ErrorsPer100 <= 0 || worse.ErrorsPer100 < 1.5*better.ErrorsPer100 {
+		return ""
+	}
+	return fmt.Sprintf("More errors in the %s: %.1f mistakes or blunders per 100 moves (%d moves), against %.1f in the %s (%d moves).",
+		worse.Phase, worse.ErrorsPer100, worse.Moves, better.ErrorsPer100, better.Phase, better.Moves)
+}
+
 // insights writes plain-English findings, each backed by a number and only
 // when the sample is large enough to mean something.
 func insights(rep Report) []string {
 	var out []string
 	name := rep.Player.Username
-	if len(rep.Priorities) > 0 {
-		p := rep.Priorities[0]
-		if p.Confidence != "low" {
-			out = append(out, fmt.Sprintf("Best target: when you have %s, steer into the %s. %s", p.YouPlay, p.Line, p.Reason))
-		}
-	}
+	// Opening recommendations are not insights: the workspace ranks lines
+	// from the opening tree against the rating-expected score, in one place.
 	if fm := rep.Repertoire.FirstMoveAsWhite; len(fm) > 0 && rep.AsWhite.Games >= 10 && fm[0].Share >= 0.8 {
 		out = append(out, fmt.Sprintf("%s opens 1.%s in %.0f%% of White games: you can prepare one line deeply.", name, fm[0].Move, 100*fm[0].Share))
 	}
-	var worst *PhaseStats
-	for _, ps := range rep.Phases {
-		if ps.Moves >= 60 && (worst == nil || ps.ErrorsPer100 > worst.ErrorsPer100) {
-			worst = ps
-		}
-	}
-	if worst != nil && worst.ErrorsPer100 > 0 {
-		out = append(out, fmt.Sprintf("Weakest phase: the %s, with %.1f mistakes or blunders per 100 moves.", worst.Phase, worst.ErrorsPer100))
+	if s := phaseInsight(rep.Phases); s != "" {
+		out = append(out, s)
 	}
 	c := rep.Clock
-	if c.MovesUnderPressure >= 20 && c.ErrorRateNormal > 0 && c.ErrorRateUnderPressure >= 2*c.ErrorRateNormal {
-		out = append(out, fmt.Sprintf("Cracks under time pressure: %.0f%% of moves with little time left are mistakes, against %.0f%% otherwise. Keep the game complicated and the clock running.",
-			100*c.ErrorRateUnderPressure, 100*c.ErrorRateNormal))
+	// Moves within a game are not independent, so the claim also needs time
+	// trouble in 10+ games, and the two 95% intervals must not overlap.
+	normal := c.MovesWithClock - c.MovesUnderPressure
+	if c.MovesUnderPressure >= 50 && c.GamesInTimeTrouble >= 10 && normal > 0 && c.ErrorRateUnderPressure >= 2*c.ErrorRateNormal {
+		pLo, pHi := Wilson(c.ErrorRateUnderPressure, c.MovesUnderPressure)
+		_, nHi := Wilson(c.ErrorRateNormal, normal)
+		if pLo > nHi {
+			out = append(out, fmt.Sprintf("Cracks under time pressure: %.0f%% (%.0f–%.0f%%) of their %d moves with little time left were mistakes or blunders, against %.0f%% of their other %d moves, over %d games with little time left. Keep the game complicated and the clock running.",
+				100*c.ErrorRateUnderPressure, 100*pLo, 100*pHi, c.MovesUnderPressure, 100*c.ErrorRateNormal, normal, c.GamesInTimeTrouble))
+		}
 	}
 	if rep.Overall.Games >= 20 && c.LossesOnTime*10 >= rep.Overall.Losses*3 && c.LossesOnTime >= 3 {
 		out = append(out, fmt.Sprintf("%d of %d losses were on time.", c.LossesOnTime, rep.Overall.Losses))
 	}
 	cv := rep.Conversion
-	if cv.WinningGames >= 5 && cv.Rate != nil && *cv.Rate < 65 {
-		out = append(out, fmt.Sprintf("Struggles to convert: won only %d of %d games where they were clearly winning. Don't resign bad positions early.", cv.Converted, cv.WinningGames))
+	// Conversion claims need the whole 95% interval on the unusual side:
+	// players usually win most clearly winning games and save few lost ones.
+	if cv.WinningGames >= 8 {
+		p := float64(cv.Converted) / float64(cv.WinningGames)
+		if lo, hi := Wilson(p, cv.WinningGames); hi < 0.75 {
+			out = append(out, fmt.Sprintf("Struggles to convert: won only %d of %d games where they were clearly winning (%.0f–%.0f%%). Don't resign bad positions early.", cv.Converted, cv.WinningGames, 100*lo, 100*hi))
+		}
 	}
-	if cv.LosingGames >= 5 && cv.SaveRate != nil && *cv.SaveRate >= 35 {
-		out = append(out, fmt.Sprintf("Dangerous when worse: saved %d of %d clearly lost games. Do not relax when you are winning.", cv.Saved, cv.LosingGames))
-	}
-	if len(rep.Avoid) > 0 && rep.Avoid[0].Confidence != "low" {
-		a := rep.Avoid[0]
-		out = append(out, fmt.Sprintf("Avoid the %s when you have %s. %s", a.Line, a.YouPlay, a.Reason))
+	if cv.LosingGames >= 8 {
+		p := float64(cv.Saved) / float64(cv.LosingGames)
+		if lo, hi := Wilson(p, cv.LosingGames); lo > 0.2 {
+			out = append(out, fmt.Sprintf("Dangerous when worse: saved %d of %d clearly lost games (%.0f–%.0f%%). Do not relax when you are winning.", cv.Saved, cv.LosingGames, 100*lo, 100*hi))
+		}
 	}
 	if out == nil {
 		out = []string{}

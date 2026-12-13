@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +28,8 @@ var (
 	lichessName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{1,29}$`)
 	chessComName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{2,24}$`)
 )
+
+var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 func validUsername(platform, u string) bool {
 	switch platform {
@@ -173,7 +176,105 @@ func (s *Server) handleGetScout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Could not load the scout.")
 		return
 	}
-	writeJSON(w, http.StatusOK, sc)
+	if sc.Status != "done" {
+		writeJSON(w, http.StatusOK, sc)
+		return
+	}
+	// The report is ready; say how its background enrichments are doing, so
+	// the page can tell "still working" from "failed" from "turned off".
+	jobs, err := s.store.EnrichmentJobs(r.Context(), sc.ID, []string{scout.KindDeep, scout.KindPatterns})
+	if err != nil {
+		jobs = map[string]string{}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		store.Scout
+		Enrichment  map[string]string `json:"enrichment"`
+		DeepEnabled bool              `json:"deepEnabled"`
+	}{sc, jobs, s.cfg.DeepDepth > 0})
+}
+
+// handleScoutGames lists the games behind a report (its manifest).
+func (s *Server) handleScoutGames(w http.ResponseWriter, r *http.Request) {
+	sc, err := s.store.Scout(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Scout not found.")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load the scout.")
+		return
+	}
+	games, err := s.store.ScoutGames(r.Context(), sc.ID, sc.PlayerID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load the games.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"games": games})
+}
+
+// handleScoutPGN downloads the report's games (or the listed ids) as PGN.
+func (s *Server) handleScoutPGN(w http.ResponseWriter, r *http.Request) {
+	sc, err := s.store.Scout(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Scout not found.")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load the scout.")
+		return
+	}
+	var ids []int64
+	if raw := r.URL.Query().Get("ids"); raw != "" {
+		parts := strings.Split(raw, ",")
+		if len(parts) > 500 {
+			writeError(w, http.StatusBadRequest, "At most 500 games per export.")
+			return
+		}
+		for _, p := range parts {
+			id, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
+			if err != nil || id <= 0 {
+				writeError(w, http.StatusBadRequest, "bad game id")
+				return
+			}
+			ids = append(ids, id)
+		}
+	}
+	pgn, n, err := s.store.ScoutPGN(r.Context(), sc.ID, ids)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not build the PGN.")
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-chess-pgn; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="skewer-%s-%d-games.pgn"`, sc.ID[:8], n))
+	_, _ = io.WriteString(w, pgn)
+}
+
+// handleRequestDeep queues the deep check for a finished scout that does not
+// have one yet (reports made before the deep check existed). It is idempotent:
+// the job is deduplicated per scout, and a report that has it is left alone.
+func (s *Server) handleRequestDeep(w http.ResponseWriter, r *http.Request) {
+	sc, err := s.store.Scout(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Scout not found.")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load the scout.")
+		return
+	}
+	if sc.Status != "done" || len(sc.Report) == 0 {
+		writeError(w, http.StatusConflict, "The report is not ready yet.")
+		return
+	}
+	var has struct {
+		Deep json.RawMessage `json:"deep"`
+	}
+	if err := json.Unmarshal(sc.Report, &has); err == nil && len(has.Deep) > 0 && string(has.Deep) != "null" {
+		writeJSON(w, http.StatusOK, map[string]any{"queued": false, "done": true})
+		return
+	}
+	if _, err := scout.EnqueueDeep(r.Context(), s.store.Pool, sc.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not queue the deep check.")
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"queued": true})
 }
 
 func (s *Server) handleGetPlayer(w http.ResponseWriter, r *http.Request) {
@@ -210,7 +311,12 @@ func (s *Server) handlePlayerMoves(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad timeClass")
 		return
 	}
-	moves, err := s.store.MovesAt(r.Context(), id, chessx.HashKey(pos), tc)
+	scoutID := r.URL.Query().Get("scout")
+	if scoutID != "" && !uuidRE.MatchString(scoutID) {
+		writeError(w, http.StatusBadRequest, "bad scout id")
+		return
+	}
+	moves, err := s.store.MovesAt(r.Context(), id, chessx.HashKey(pos), tc, scoutID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Could not load moves.")
 		return

@@ -3,6 +3,7 @@ package scout
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -115,6 +116,18 @@ func TestPipelineEndToEnd(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("patterns job not enqueued")
 	}
+	// ...and so was the deep check, and the manifest lists the report's games.
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = $1`, KindDeep).Scan(&n)
+	if n != 1 {
+		t.Fatalf("deep job not enqueued")
+	}
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM scout_games WHERE scout_id::text = $1`, sc.ID).Scan(&n)
+	if n != 3 {
+		t.Fatalf("manifest has %d games, want 3", n)
+	}
+	if rep.PlayerMoves == 0 || rep.ScoredMoves != rep.PlayerMoves {
+		t.Fatalf("coverage = %d of %d", rep.ScoredMoves, rep.PlayerMoves)
+	}
 
 	// A second scout with the same filters fetches incrementally (Since set).
 	sc2, _ := store.CreateScout(ctx, pool, player.ID, "blitz", 3, nil)
@@ -125,5 +138,28 @@ func TestPipelineEndToEnd(t *testing.T) {
 	last := f.calls[len(f.calls)-1]
 	if last.Since.IsZero() {
 		t.Fatal("second fetch should be incremental")
+	}
+}
+
+func TestFailOnDeadMarksScoutFailed(t *testing.T) {
+	pool := testutil.DB(t)
+	st := store.New(pool)
+	ctx := context.Background()
+	player, err := store.UpsertPlayer(ctx, pool, sources.PlatformLichess, "Stuck")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, _ := store.CreateScout(ctx, pool, player.ID, "blitz", 20, nil)
+	payload, _ := json.Marshal(Payload{ScoutID: sc.ID})
+
+	// An enrichment job dying must not touch the scout.
+	FailOnDead(ctx, st, testutil.Logger(), queue.Job{Kind: KindDeep, Payload: payload}, errors.New("boom"))
+	if got, _ := st.Scout(ctx, sc.ID); got.Status == "failed" {
+		t.Fatal("deep job failure should not fail the scout")
+	}
+	FailOnDead(ctx, st, testutil.Logger(), queue.Job{Kind: KindAnalyse, Payload: payload}, errors.New("boom"))
+	got, _ := st.Scout(ctx, sc.ID)
+	if got.Status != "failed" || got.Error == nil {
+		t.Fatalf("scout = %+v, want failed", got)
 	}
 }

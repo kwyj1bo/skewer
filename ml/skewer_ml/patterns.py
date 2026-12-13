@@ -42,13 +42,21 @@ LABELS = {
 }
 
 
-def load_mistakes(conn: psycopg.Connection, player_id: int) -> list[dict]:
+def load_mistakes(conn: psycopg.Connection, player_id: int, scout_id: str | None = None) -> list[dict]:
+    """The player's mistakes, limited to the scout's games when it has a manifest.
+
+    Without the manifest a rapid report would show patterns from bullet games scouted
+    earlier. Scouts finished before manifests existed fall back to all of the player's games.
+    """
+    scoped = scout_id is not None and conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM scout_games WHERE scout_id = %s)", (scout_id,)).fetchone()[0]
     rows = conn.execute(
         """SELECT m.game_id, m.ply, p.fen, m.played_uci, m.best_uci, m.judgement, m.win_drop, m.phase, g.url
            FROM mistakes m JOIN positions p ON p.hash = m.hash_before JOIN games g ON g.id = m.game_id
            WHERE m.mover_id = %s AND m.judgement IN ('mistake', 'blunder')
+             AND (NOT %s OR m.game_id IN (SELECT game_id FROM scout_games WHERE scout_id = %s))
            ORDER BY m.win_drop DESC LIMIT 2000""",
-        (player_id,),
+        (player_id, scoped, scout_id),
     ).fetchall()
     keys = ["game_id", "ply", "fen", "played", "best", "judgement", "win_drop", "phase", "url"]
     return [dict(zip(keys, r)) for r in rows]
@@ -175,7 +183,7 @@ def run_patterns(conn: psycopg.Connection, model, model_name: str, scout_id: str
         raise Permanent(f"scout {scout_id} not found")
     player_id = row[0]
     mistakes, befores, afters = [], [], []
-    for m in load_mistakes(conn, player_id):
+    for m in load_mistakes(conn, player_id, scout_id):
         pair = encode_pair(m["fen"], m["played"])
         if pair:
             mistakes.append(m)

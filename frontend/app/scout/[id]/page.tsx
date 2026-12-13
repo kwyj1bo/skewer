@@ -1,65 +1,63 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
-import { api } from "@/lib/api";
-import type { Scout } from "@/lib/types";
-import ReportView from "@/components/report/report-view";
-
-type Progress = { status: Scout["status"]; progress: number; message: string; error?: string };
+import { Suspense, use } from "react";
+import { useScout } from "@/lib/use-scout";
+import Workspace from "@/components/workspace/workspace";
+import { Skeleton } from "@/components/ui/kit";
 
 export default function ScoutPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [scout, setScout] = useState<Scout | null>(null);
-  const [progress, setProgress] = useState<Progress | null>(null);
-  const [error, setError] = useState("");
+  // Keyed by id: moving to another scout starts from a clean state, so the
+  // previous player's report is never shown under the new URL.
+  return <ScoutView key={id} id={id} />;
+}
 
-  useEffect(() => {
-    let closed = false;
-    api.scout(id).then((s) => {
-      setScout(s);
-      setProgress(s);
-      if (s.status === "done" || s.status === "failed") return;
-      // Live progress over Server-Sent Events; the browser reconnects on its own.
-      const es = new EventSource(`/api/scouts/${id}/events`);
-      es.addEventListener("progress", (e) => {
-        const p = JSON.parse((e as MessageEvent).data) as Progress;
-        setProgress(p);
-        if (p.status === "done" || p.status === "failed") {
-          es.close();
-          if (!closed) api.scout(id).then(setScout).catch(() => {});
-        }
-      });
-      cleanup = () => es.close();
-    }).catch((e) => setError(e.message));
-    let cleanup = () => {};
-    return () => { closed = true; cleanup(); };
-  }, [id]);
+function ScoutView({ id }: { id: string }) {
+  const state = useScout(id);
 
-  if (error) return <Centered><p className="text-[#ffb4b4]">{error}</p><Link href="/scout" className="text-[#1dd5a0]">Start a new scout</Link></Centered>;
-  if (!scout || !progress) return <Centered><p className="text-[#8fb3aa]">Loading…</p></Centered>;
-
-  if (progress.status === "failed") {
+  if (state.kind === "error") {
     return (
       <Centered>
-        <p className="text-lg text-[#ffb4b4]">{progress.error ?? "The scout failed."}</p>
-        <Link href="/scout" className="text-[#1dd5a0]">Try another player</Link>
+        <p className="text-lg text-loss">{state.message}</p>
+        <Link href="/scout" className="text-mint hover:underline">Scout another player</Link>
       </Centered>
     );
   }
-  if (progress.status !== "done" || !scout.report) {
-    const pct = Math.round(progress.progress * 100);
+  if (state.kind === "loading") return <LoadingShell />;
+  if (state.kind === "progress") {
+    const s = state.scout;
+    const pct = Math.round(s.progress * 100);
     return (
       <Centered>
-        <p className="text-sm uppercase tracking-widest text-[#8fb3aa]">{progress.status === "queued" ? "Waiting for a worker" : progress.status}</p>
-        <div className="h-2 w-72 overflow-hidden rounded-full bg-[#20302f]">
-          <div className="h-full bg-[#1dd5a0] transition-all duration-500" style={{ width: `${Math.max(3, pct)}%` }} />
+        <p className="text-xs uppercase tracking-widest text-muted">{s.status === "queued" ? "Waiting for a worker" : s.status}</p>
+        <div className="h-2 w-72 overflow-hidden rounded-full bg-raised" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full bg-mint transition-all duration-500" style={{ width: `${Math.max(3, pct)}%` }} />
         </div>
-        <p className="text-[#cfe0dc]">{progress.message || "Starting…"}</p>
+        <p className="text-soft">{s.message || "Starting…"}</p>
+        <p className="max-w-md text-xs text-faint">
+          First Skewer downloads the games, then Stockfish scores every position. Positions seen in earlier scouts are not searched again.
+        </p>
       </Centered>
     );
   }
-  return <ReportView report={scout.report} scoutId={scout.id} />;
+  return (
+    <Suspense fallback={<LoadingShell />}>
+      <Workspace scout={state.scout} report={state.scout.report!} />
+    </Suspense>
+  );
+}
+
+function LoadingShell() {
+  return (
+    <main className="mx-auto flex w-full max-w-[1250px] flex-col gap-4 px-6 md:px-12" aria-busy>
+      <Skeleton className="h-10 w-64" />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-20" />)}
+      </div>
+      <Skeleton className="h-64" />
+    </main>
+  );
 }
 
 function Centered({ children }: { children: React.ReactNode }) {

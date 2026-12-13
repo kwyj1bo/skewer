@@ -4,6 +4,7 @@ package sources
 
 import (
 	"context"
+	"iter"
 	"regexp"
 	"strconv"
 	"strings"
@@ -93,30 +94,24 @@ func ParseClockCS(s string) int {
 	return int(secs*100 + 0.5)
 }
 
-// ClocksFromPGN extracts [%clk] annotations in move order.
+// ClocksFromPGN returns one clock per mainline ply, or -1 when unknown.
 func ClocksFromPGN(movetext string) []int {
-	m := clkRe.FindAllStringSubmatch(movetext, -1)
-	out := make([]int, 0, len(m))
-	for _, x := range m {
-		out = append(out, ParseClockCS(x[1]))
-	}
-	return out
+	_, clocks := parseMovetext(movetext)
+	return clocks
 }
 
-// TimeClassFromControl estimates the class from "base+inc" using the
+// TimeClassFromControl estimates the class from the first stage using the
 // Lichess rule: estimated duration = base + 40 * increment (seconds).
 func TimeClassFromControl(tc string) string {
 	if tc == "" || tc == "-" {
 		return TimeCorrespondence
 	}
-	if strings.Contains(tc, "/") {
+	if strings.HasPrefix(tc, "1/") {
 		return TimeCorrespondence // "1/86400" daily
 	}
-	base, inc := 0, 0
-	parts := strings.SplitN(tc, "+", 2)
-	base, _ = strconv.Atoi(parts[0])
-	if len(parts) == 2 {
-		inc, _ = strconv.Atoi(parts[1])
+	base, inc, ok := firstStageSeconds(tc)
+	if !ok {
+		return ""
 	}
 	est := base + 40*inc
 	switch {
@@ -131,22 +126,59 @@ func TimeClassFromControl(tc string) string {
 	}
 }
 
-// BaseSeconds returns the starting clock of a "base+inc" control (0 if unknown).
+// BaseSeconds returns the first stage's starting clock (0 if unknown or daily).
 func BaseSeconds(tc string) int {
-	parts := strings.SplitN(tc, "+", 2)
-	v, err := strconv.Atoi(parts[0])
-	if err != nil {
+	base, _, ok := firstStageSeconds(tc)
+	if !ok {
 		return 0
 	}
-	return v
+	return base
+}
+
+func firstStageSeconds(tc string) (base, inc int, ok bool) {
+	stage, _, _ := strings.Cut(tc, ":")
+	if moves, clock, found := strings.Cut(stage, "/"); found {
+		n, err := strconv.Atoi(moves)
+		if err != nil || n <= 1 {
+			return 0, 0, false
+		}
+		stage = clock
+	}
+	baseText, incText, hasInc := strings.Cut(stage, "+")
+	base, err := strconv.Atoi(baseText)
+	if err != nil || base < 0 {
+		return 0, 0, false
+	}
+	if hasInc {
+		inc, err = strconv.Atoi(incText)
+		if err != nil || inc < 0 {
+			return 0, 0, false
+		}
+	}
+	return base, inc, true
 }
 
 // MovetextSANs pulls SAN moves out of PGN movetext, skipping move numbers,
 // comments, variations, NAGs and the result token.
 func MovetextSANs(movetext string) []string {
+	sans, _ := parseMovetext(movetext)
+	return sans
+}
+
+func parseMovetext(movetext string) ([]string, []int) {
 	var sans []string
+	var clocks []int
 	depthComment, depthVar := 0, 0
 	tok := strings.Builder{}
+	comment := strings.Builder{}
+	setClock := func() {
+		if depthVar == 0 && len(clocks) > 0 {
+			if match := clkRe.FindStringSubmatch(comment.String()); match != nil {
+				clocks[len(clocks)-1] = ParseClockCS(match[1])
+			}
+		}
+		comment.Reset()
+	}
 	flush := func() {
 		t := tok.String()
 		tok.Reset()
@@ -172,6 +204,7 @@ func MovetextSANs(movetext string) []string {
 		t = strings.TrimRight(t, "!?")
 		if t != "" {
 			sans = append(sans, t)
+			clocks = append(clocks, -1)
 		}
 	}
 	for _, r := range movetext {
@@ -182,8 +215,12 @@ func MovetextSANs(movetext string) []string {
 		case r == '}':
 			if depthComment > 0 {
 				depthComment--
+				if depthComment == 0 {
+					setClock()
+				}
 			}
 		case depthComment > 0:
+			comment.WriteRune(r)
 		case r == '(':
 			flush()
 			depthVar++
@@ -199,47 +236,61 @@ func MovetextSANs(movetext string) []string {
 		}
 	}
 	flush()
-	return sans
+	return sans, clocks
 }
 
 // SplitPGN splits a PGN file into header tags and movetext per game.
 func SplitPGN(data string) []PGNGame {
 	var games []PGNGame
-	cur := PGNGame{Tags: map[string]string{}}
-	var mt strings.Builder
-	inMoves := false
-	push := func() {
-		if len(cur.Tags) > 0 || mt.Len() > 0 {
-			cur.Movetext = strings.TrimSpace(mt.String())
-			games = append(games, cur)
-		}
-		cur = PGNGame{Tags: map[string]string{}}
-		mt.Reset()
-		inMoves = false
+	for game := range pgnGames(strings.Lines(data)) {
+		games = append(games, game)
 	}
-	for _, line := range strings.Split(strings.ReplaceAll(data, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") && !strings.HasPrefix(trimmed, "[%") {
-			if inMoves {
-				push()
-			}
-			inner := trimmed[1 : len(trimmed)-1]
-			if sp := strings.IndexByte(inner, ' '); sp > 0 {
-				key := inner[:sp]
-				val := strings.Trim(strings.TrimSpace(inner[sp+1:]), `"`)
-				cur.Tags[key] = val
-			}
-			continue
-		}
-		if trimmed == "" {
-			continue
-		}
-		inMoves = true
-		mt.WriteString(line)
-		mt.WriteByte('\n')
-	}
-	push()
 	return games
+}
+
+// pgnGames scans lines lazily so callers can stop before parsing the whole file.
+func pgnGames(lines iter.Seq[string]) iter.Seq[PGNGame] {
+	return func(yield func(PGNGame) bool) {
+		cur := PGNGame{Tags: map[string]string{}}
+		var mt strings.Builder
+		inMoves := false
+		push := func() bool {
+			if len(cur.Tags) > 0 || mt.Len() > 0 {
+				cur.Movetext = strings.TrimSpace(mt.String())
+				if !yield(cur) {
+					return false
+				}
+			}
+			cur = PGNGame{Tags: map[string]string{}}
+			mt.Reset()
+			inMoves = false
+			return true
+		}
+		for line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") && !strings.HasPrefix(trimmed, "[%") {
+				if inMoves {
+					if !push() {
+						return
+					}
+				}
+				inner := trimmed[1 : len(trimmed)-1]
+				if sp := strings.IndexByte(inner, ' '); sp > 0 {
+					key := inner[:sp]
+					val := strings.Trim(strings.TrimSpace(inner[sp+1:]), `"`)
+					cur.Tags[key] = val
+				}
+				continue
+			}
+			if trimmed == "" {
+				continue
+			}
+			inMoves = true
+			mt.WriteString(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"))
+			mt.WriteByte('\n')
+		}
+		push()
+	}
 }
 
 // PGNGame is one game split out of a PGN file.
