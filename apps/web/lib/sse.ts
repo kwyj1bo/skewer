@@ -29,8 +29,8 @@ export function createSSEParser(onEvent: (e: SSEEvent) => void) {
   };
 }
 
-export async function postSSE(url: string, body: unknown, onEvent: (e: SSEEvent) => void, signal?: AbortSignal) {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+export async function postSSE(url: string, body: unknown, onEvent: (e: SSEEvent) => void, signal?: AbortSignal, headers?: Record<string, string>) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal });
   if (!res.ok || !res.body) {
     let msg = `Request failed (${res.status}).`;
     try { msg = (await res.json()).detail ?? msg; } catch { /* not JSON */ }
@@ -38,9 +38,13 @@ export async function postSSE(url: string, body: unknown, onEvent: (e: SSEEvent)
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   const feed = createSSEParser(onEvent);
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    feed(value);
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      feed(value);
+    }
+  } finally {
+    reader.releaseLock();
   }
 }

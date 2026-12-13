@@ -35,6 +35,8 @@ for (const platform of ["Lichess", "Chess.com"]) {
     expect(request.timeClass).toBe("rapid");
     await page.getByRole("radio", { name: "I have Black" }).click();
     await expect(page.getByText("Personal model training", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Play as black" })).toBeDisabled();
+    await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
     await page.getByRole("button", { name: "Play as black" }).click();
     await expect(page.getByText("You have black. PreparedPlayer has white. Engine hints start off.")).toBeVisible();
     await expect(page.getByRole("switch", { name: "Engine", exact: true })).toHaveAttribute("aria-checked", "false");
@@ -59,7 +61,7 @@ test("a provider error keeps the selection form recoverable", async ({ page }) =
 test("home and navigation expose the rehearsal room", async ({ page }, testInfo) => {
   await page.route("**/api/me", (route) => route.fulfill({ json: { user: null } }));
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("The game begins");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Know the player");
   await page.screenshot({ path: testInfo.outputPath("home.png"), fullPage: true });
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Play opponent" }).click();
   await expect(page.getByRole("heading", { name: "Who are you preparing for?" })).toBeVisible();
@@ -77,7 +79,9 @@ test("switching to analysis cancels an opponent reply already in flight", async 
     await route.fulfill({ json: body });
   });
   await page.goto(`/play?scout=${scoutId}&color=black`);
-  await page.getByRole("button", { name: "Play as black" }).click();
+  await expect(page.getByRole("button", { name: "Play as black" })).toBeDisabled();
+    await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
+    await page.getByRole("button", { name: "Play as black" }).click();
   await expect(page.getByText("PreparedPlayer is thinking…")).toBeVisible();
   await page.getByRole("button", { name: "Analyse", exact: true }).click();
   // The historical reply waits 350ms before it plays. Let that pending reply resolve.

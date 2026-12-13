@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronLeft, ChevronRight, FlipVertical2, SkipBack, SkipForward } from "lucide-react";
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chessboard, type Arrow } from "react-chessboard";
@@ -18,6 +19,8 @@ export type Opponent = {
   timeClass?: string;
   /** When set, their book is limited to the games of this report. */
   scoutId?: string;
+  /** Refuse stand-ins and engine substitutions during a personal-model session. */
+  personalOnly?: boolean;
 };
 
 type Node = { fen: string; san?: string; uci?: string; by?: "you" | "book" | "bot" | "engine" };
@@ -150,6 +153,10 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
       return;
     }
     if (!book || book.fen !== fen) return;
+    if (opponent.personalOnly && (!botInfo?.bot?.personal || !botInfo.modelUrl)) {
+      setStatus("The personal model is unavailable. Change setup to retry or explicitly choose a stand-in.");
+      return;
+    }
     let cancelled = false;
     setThinking(true);
     const go = async () => {
@@ -167,7 +174,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
           try {
             const pred = await predict(modelUrl, game);
             const rates = botInfo?.errorRates;
-            if (rates) {
+            if (rates && !opponent.personalOnly) {
               // The guard needs the engine; if the engine is busy or rate
               // limited, the bot's own choice below still plays.
               const guarded = await guardedMove(fen, game, pred, rates, temperature).catch(() => null);
@@ -187,6 +194,10 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
           } catch {
             // fall through to the engine
           }
+        }
+        if (opponent.personalOnly) {
+          if (!stale()) setStatus("The personal model could not reply. Change setup to retry. No engine move was substituted.");
+          return;
         }
         const r = await api.analyse(fen, 1, 400);
         if (r.lines[0]) {
@@ -221,7 +232,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   // Keyboard navigation through the line.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName) || (e.target as HTMLElement)?.isContentEditable) return;
       if (e.key === "ArrowLeft") setCursor((c) => Math.max(0, c - 1));
       if (e.key === "ArrowRight") setCursor((c) => Math.min(line.length - 1, c + 1));
     };
@@ -260,12 +271,12 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
         <div className="flex min-w-0 flex-col gap-3 @4xl:sticky @4xl:top-6">
           <div className="mx-auto flex w-full max-w-[min(100%,calc(100svh-11rem),680px)] gap-2">
             {showEngine && (
-              <div className="relative w-2.5 shrink-0 overflow-hidden rounded-full bg-[#2f4442]" title="Engine evaluation">
+              <div className="relative w-2.5 shrink-0 overflow-hidden rounded-full bg-line" title="Engine evaluation">
                 <div className="absolute bottom-0 w-full rounded-full bg-[#eef2f1] transition-all duration-500"
                   style={{ height: `${(boardOrientation === "white" ? share : 1 - share) * 100}%` }} />
               </div>
             )}
-            <div className="aspect-square min-w-0 flex-1 overflow-hidden rounded-md shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
+            <div className="aspect-square min-w-0 flex-1 overflow-hidden rounded-sm">
               <Chessboard options={{
                 id: "skewer-board",
                 position: fen,
@@ -273,8 +284,8 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
                 arrows,
                 squareStyles,
                 allowDrawingArrows: true,
-                darkSquareStyle: { backgroundColor: "#4b7d6f" },
-                lightSquareStyle: { backgroundColor: "#dfe8df" },
+                darkSquareStyle: { backgroundColor: "#637469" },
+                lightSquareStyle: { backgroundColor: "#d7dcd2" },
                 canDragPiece: ({ piece }) => canMove(piece.pieceType[0] === "w" ? "white" : "black"),
                 onPieceDrop: ({ sourceSquare, targetSquare }) => !!targetSquare && tryMove(sourceSquare, targetSquare),
                 onSquareClick: ({ square, piece }) => {
@@ -286,11 +297,11 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
           </div>
 
           <div className="mx-auto flex w-full max-w-[min(100%,calc(100svh-11rem),680px)] items-center gap-1">
-            <NavButton label="First move" disabled={cursor === 0} onClick={() => setCursor(0)}>⏮</NavButton>
-            <NavButton label="Previous move" disabled={cursor === 0} onClick={() => setCursor((c) => Math.max(0, c - 1))}>◀</NavButton>
-            <NavButton label="Next move" disabled={atEnd} onClick={() => setCursor((c) => Math.min(line.length - 1, c + 1))}>▶</NavButton>
-            <NavButton label="Last move" disabled={atEnd} onClick={() => setCursor(line.length - 1)}>⏭</NavButton>
-            <NavButton label="Flip board" onClick={() => setFlipped((f) => !f)}>⇅</NavButton>
+            <NavButton label="First move" disabled={cursor === 0} onClick={() => setCursor(0)}><SkipBack size={15} /></NavButton>
+            <NavButton label="Previous move" disabled={cursor === 0} onClick={() => setCursor((c) => Math.max(0, c - 1))}><ChevronLeft size={18} /></NavButton>
+            <NavButton label="Next move" disabled={atEnd} onClick={() => setCursor((c) => Math.min(line.length - 1, c + 1))}><ChevronRight size={18} /></NavButton>
+            <NavButton label="Last move" disabled={atEnd} onClick={() => setCursor(line.length - 1)}><SkipForward size={15} /></NavButton>
+            <NavButton label="Flip board" onClick={() => setFlipped((f) => !f)}><FlipVertical2 size={16} /></NavButton>
             <span className="ml-auto font-mono text-sm text-soft">
               {gameOver ? describeEnd(game) : showEngine && top ? formatEval(top.cp, top.mate) : ""}
             </span>
@@ -301,7 +312,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
           <Panel>
             <div className="flex flex-wrap items-center gap-2">
               {opponent ? (
-                <div className="flex rounded-full bg-[#16211f] p-0.5">
+                <div className="flex rounded-full bg-ink p-0.5">
                   <Segment active={mode === "analyse"} onClick={() => setMode("analyse")}>Analyse</Segment>
                   <Segment active={mode === "play"} onClick={() => { setMode("play"); setStatus(`You have ${opponent.color === "white" ? "black" : "white"}. ${opponent.username} replies from their own games.`); }}>
                     Play vs {opponent.username}
@@ -320,13 +331,13 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
               <Toggle on={showHuman} onClick={() => setShowHuman((v) => !v)}>Human view</Toggle>
             </div>
             {(status || thinking) && (
-              <p className="mt-3 rounded-md bg-[#16211f] px-3 py-2 text-fg">
+              <p className="mt-3 rounded-md bg-ink px-3 py-2 text-fg">
                 {thinking ? `${opponent?.username} is thinking…` : status}
               </p>
             )}
           </Panel>
 
-          {opponent && <BotPanel info={botInfo} name={opponent.username} onTrain={() => api.trainBot(opponent.playerId, opponent.timeClass).then(() => api.bot(opponent.playerId, opponent.timeClass)).then(setBotInfo).catch(() => {})} />}
+          {opponent && mode === "analyse" && <BotPanel info={botInfo} name={opponent.username} onTrain={() => api.trainBot(opponent.playerId, opponent.timeClass).then(() => api.bot(opponent.playerId, opponent.timeClass)).then(setBotInfo).catch(() => {})} />}
           {opponent && mode === "analyse" && (
             <Panel title={`${opponent.username}'s choices here`}>
               {turn !== opponent.color ? (
@@ -393,7 +404,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             <Panel title={`Human view: ${modelLabel}`} aside={!opponent ? (
               <span className="flex gap-1 normal-case">
                 {BANDS.map((b) => (
-                  <button key={b} onClick={() => setBand(b)} className={`rounded px-1.5 ${band === b ? "bg-mint text-on-mint" : "bg-[#16211f]"}`}>{b}</button>
+                  <button key={b} onClick={() => setBand(b)} className={`rounded px-1.5 ${band === b ? "bg-mint text-on-mint" : "bg-ink"}`}>{b}</button>
                 ))}
               </span>
             ) : undefined}>
@@ -404,7 +415,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
                     {humanPred.moves.slice(0, 4).map((m) => (
                       <li key={uciOf(m.move)} className="flex items-center gap-2">
                         <button className="w-14 text-left font-mono font-semibold text-[#eef2f1] hover:text-mint" onClick={() => mode === "analyse" && push(uciOf(m.move), "you")}>{m.move.san}</button>
-                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#16211f]"><span className="block h-full bg-muted" style={{ width: `${m.p * 100}%` }} /></span>
+                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink"><span className="block h-full bg-muted" style={{ width: `${m.p * 100}%` }} /></span>
                         <span className="w-10 text-right text-xs">{Math.round(m.p * 100)}%</span>
                       </li>
                     ))}
@@ -415,7 +426,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             </Panel>
           )}
 
-          {assistant && <AssistantPanel fen={fen} scoutId={assistant.scoutId} rating={assistant.rating} opponent={opponent} />}
+          {assistant && <AssistantPanel fen={fen} previousFen={line[cursor - 1]?.fen} lastMove={line[cursor]?.uci} scoutId={assistant.scoutId} rating={assistant.rating} opponent={opponent} />}
         </aside>
       </div>
     </div>
@@ -442,7 +453,7 @@ function moveRows(start: string, line: Node[]): { no: number; white?: Ply; black
 
 function Panel({ title, aside, children }: { title?: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-lg border border-raised bg-[#1a2726] p-3">
+    <section className="rounded-lg border border-raised bg-panel p-3">
       {title && (
         <h3 className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted">
           <span className="truncate">{title}</span>
@@ -477,7 +488,7 @@ function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; c
 function NavButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button aria-label={label} title={label} disabled={disabled} onClick={onClick}
-      className="grid h-8 w-10 place-items-center rounded-md bg-[#1a2726] text-soft hover:bg-line disabled:opacity-35 disabled:hover:bg-[#1a2726]">
+      className="grid h-8 w-10 place-items-center rounded-md bg-panel text-soft hover:bg-line disabled:opacity-35 disabled:hover:bg-panel">
       {children}
     </button>
   );
@@ -504,7 +515,7 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
   const busy = info.job && (info.job.status === "queued" || info.job.status === "running");
   const m = info.bot?.metrics;
   return (
-    <section className="rounded-lg border border-raised bg-[#1a2726] p-3">
+    <section className="rounded-lg border border-raised bg-panel p-3">
       <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">{name}&apos;s bot</h3>
       {info.bot && m ? (
         info.bot.personal ? (
@@ -517,7 +528,7 @@ function BotPanel({ info, name, onTrain }: { info: BotInfo | null; name: string;
         <p>No personal bot yet. For now, out of their games, a stand-in model of {info.baseModel.replace("base-", "")}-level players answers.</p>
       )}
       {busy ? (
-        <div className="mt-2 rounded-md bg-[#16211f] px-3 py-2">
+        <div className="mt-2 rounded-md bg-ink px-3 py-2">
           <p className="font-semibold text-mint">
             {info.job!.kind === "bot.fetch" ? `Downloading ${name}'s ${info.bot ? "new " : ""}games to learn from…` : `Learning to play like ${name}…`}
             {info.etaSeconds !== undefined && <span className="font-normal text-soft"> {formatEta(info.etaSeconds)}</span>}

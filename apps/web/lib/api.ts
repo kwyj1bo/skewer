@@ -32,8 +32,11 @@ export const api = {
   },
   bot: (playerId: number, timeClass?: string) =>
     call<BotInfo>(`/api/players/${playerId}/bot${timeClass && timeClass !== "all" ? `?timeClass=${timeClass}` : ""}`),
-  trainBot: (playerId: number, timeClass?: string) =>
-    call<{ queued: boolean }>(`/api/players/${playerId}/bot${timeClass && timeClass !== "all" ? `?timeClass=${timeClass}` : ""}`, { method: "POST" }),
+  trainBot: (playerId: number, timeClass?: string, fullHistory = true) => {
+    const query = new URLSearchParams({ fullHistory: String(fullHistory) });
+    if (timeClass && timeClass !== "all") query.set("timeClass", timeClass);
+    return call<{ queued: boolean }>(`/api/players/${playerId}/bot?${query}`, { method: "POST" });
+  },
   analyse: (fen: string, multiPv = 3, moveTimeMs = 500, signal?: AbortSignal) =>
     call<{ lines: EngineLine[]; gameOver?: string }>("/api/analyse", {
       method: "POST", body: JSON.stringify({ fen, multiPv, moveTimeMs }), signal,

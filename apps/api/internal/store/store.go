@@ -132,15 +132,31 @@ func (s *Store) SetWatermark(ctx context.Context, playerID int64, timeClass stri
 // InsertGame stores a game with its positions, moves and any evals that came
 // with it. It is idempotent: a game already stored is skipped (inserted=false).
 func InsertGame(ctx context.Context, tx pgx.Tx, g sources.Game) (id int64, inserted bool, err error) {
+	return insertGame(ctx, tx, g, false)
+}
+
+// InsertGameStrict rejects incomplete replays and verifies existing stored games.
+// A successful result always identifies a complete persisted game.
+func InsertGameStrict(ctx context.Context, tx pgx.Tx, g sources.Game) (id int64, inserted bool, err error) {
+	return insertGame(ctx, tx, g, true)
+}
+
+func insertGame(ctx context.Context, tx pgx.Tx, g sources.Game, strict bool) (id int64, inserted bool, err error) {
 	plies, err := chessx.ReplaySAN(g.SAN)
 	if err != nil {
 		// Keep the legal prefix; a corrupt tail should not lose the game.
-		if len(plies) < 2 {
+		if strict || len(plies) < 2 {
 			return 0, false, fmt.Errorf("replay %s/%s: %w", g.Platform, g.ExternalID, err)
 		}
 	}
 	if g.Result != "1-0" && g.Result != "0-1" && g.Result != "1/2-1/2" {
+		if strict {
+			return 0, false, fmt.Errorf("game %s/%s has unknown result %q", g.Platform, g.ExternalID, g.Result)
+		}
 		return 0, false, nil // unfinished or unknown result
+	}
+	if strict && len(plies) == 0 {
+		return 0, false, fmt.Errorf("game %s/%s has no moves", g.Platform, g.ExternalID)
 	}
 	white, err := UpsertPlayer(ctx, tx, g.Platform, orUnknown(g.White.Username))
 	if err != nil {
@@ -166,6 +182,9 @@ func InsertGame(ctx context.Context, tx pgx.Tx, g sources.Game) (id int64, inser
 		white.ID, black.ID, g.White.Rating, g.Black.Rating, g.Result, g.Termination,
 		op.ECO, op.Name, len(plies), strings.Join(sans, " ")).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if strict {
+			return existingCompleteGame(ctx, tx, g, strings.Join(sans, " "), len(plies))
+		}
 		return 0, false, nil
 	}
 	if err != nil {

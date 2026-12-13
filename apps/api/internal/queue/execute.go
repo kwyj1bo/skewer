@@ -33,6 +33,13 @@ func (r *Runner) execute(ctx context.Context, job *Job) {
 	outcome := "ok"
 	bg := context.Background()
 	switch {
+	case errors.Is(err, ErrYield):
+		outcome = "yield"
+		if !r.writeClaim(bg, job, `UPDATE jobs SET status = 'queued', attempts = attempts - 1,
+            locked_until = NULL, run_after = now(), updated_at = now()
+            WHERE id = $1 AND claim = $2 AND status = 'running'`) {
+			return
+		}
 	case err == nil:
 		if !r.writeClaim(bg, job, `UPDATE jobs SET status = 'done', locked_until = NULL, last_error = NULL, updated_at = now()
 			WHERE id = $1 AND claim = $2 AND status = 'running'`) {
@@ -134,3 +141,6 @@ func safeCall(ctx context.Context, h Handler, j Job) (err error) {
 	}()
 	return h(ctx, j)
 }
+
+// ErrYield schedules another bounded slice without consuming a retry.
+var ErrYield = errors.New("job yielded at durable checkpoint")

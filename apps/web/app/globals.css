@@ -1,26 +1,26 @@
 @import "tailwindcss";
 
-/* Design tokens. Dark teal surfaces, mint accent; semantic colours for the
+/* Design tokens. Charcoal surfaces, green accent; semantic colours for the
    opponent's results: win/draw/loss are always from the scouted player's view. */
 @theme {
-  --color-ink: #111a1b;
-  --color-surface: #121c1d;
-  --color-panel: #192526;
-  --color-raised: #233132;
-  --color-line: #344344;
-  --color-mint: #c5dfa4;
-  --color-mint-strong: #d4edb7;
-  --color-on-mint: #192419;
-  --color-fg: #f3f0e7;
-  --color-soft: #d0d6ce;
-  --color-muted: #a3b1aa;
-  --color-faint: #91a29a;
+  --color-ink: #111315;
+  --color-surface: #151719;
+  --color-panel: #1d2023;
+  --color-raised: #272b2f;
+  --color-line: #34393e;
+  --color-mint: #a7d786;
+  --color-mint-strong: #bce69e;
+  --color-on-mint: #182115;
+  --color-fg: #edf0ed;
+  --color-soft: #c5cbc7;
+  --color-muted: #a0aaa4;
+  --color-faint: #949f98;
   --color-win: #4fd39b;
   --color-draw: #9fb3ae;
   --color-loss: #ff8a7a;
   --color-warn: #ffd27a;
-  --font-sans: "Avenir Next", "Segoe UI", Arial, sans-serif;
-  --font-display: Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", "SF Pro Text", "Segoe UI", Arial, sans-serif;
+  --font-display: "Inter", "SF Pro Display", "Segoe UI", sans-serif;
   --font-mono: "SFMono-Regular", Consolas, monospace;
 }
 
@@ -80,7 +80,7 @@ summary {
 }
 .site-header {
   border-bottom: 1px solid var(--color-line);
-  margin-bottom: 36px;
+  margin-bottom: 12px;
 }
 .brand-mark {
   display: grid;
@@ -108,7 +108,7 @@ summary {
   width: 100%;
   max-width: 1250px;
   margin-inline: auto;
-  padding: 16px 24px 72px;
+  padding: 16px 24px 36px;
 }
 .eyebrow {
   font-size: 11px;
@@ -118,22 +118,15 @@ summary {
   text-transform: uppercase;
   color: var(--color-muted);
 }
-.hero-title {
-  font-family: var(--font-display);
-  font-size: clamp(44px, 5.8vw, 76px);
-  letter-spacing: -0.045em;
-  line-height: 1.05;
-  font-weight: 400;
-}
 .page-title {
   font-family: var(--font-display);
-  font-size: clamp(34px, 4vw, 52px);
+  font-size: clamp(24px, 2.8vw, 32px);
   letter-spacing: -0.035em;
   line-height: 1.12;
 }
 .section-title {
   font-family: var(--font-display);
-  font-size: clamp(27px, 3vw, 38px);
+  font-size: clamp(22px, 2.4vw, 28px);
   letter-spacing: -0.025em;
   line-height: 1.15;
 }
@@ -182,41 +175,6 @@ summary {
   outline: 2px solid var(--color-mint);
   outline-offset: 2px;
 }
-.prep-preview {
-  padding: 22px;
-  border: 1px solid var(--color-line);
-  border-radius: 16px;
-  background: var(--color-panel);
-}
-.preview-square {
-  min-height: 0;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  aspect-ratio: 1;
-  font-size: clamp(24px, 3.4vw, 41px);
-  font-family: "Arial Unicode MS", "Segoe UI Symbol", serif;
-}
-.preview-dark {
-  background: #658477;
-}
-.preview-light {
-  background: #d9dfc8;
-}
-.preview-white-piece {
-  color: #fffaf0;
-  text-shadow:
-    0 1px 2px #263b31,
-    1px 0 #263b31,
-    -1px 0 #263b31;
-}
-.preview-black-piece {
-  color: #192b26;
-}
-.preview-target {
-  background: #c5dfa4;
-}
 [data-density="compact"] .workspace-content {
   gap: 14px;
 }
@@ -236,10 +194,40 @@ summary {
   .site-header {
     margin-bottom: 20px;
   }
-  .preview-square {
-    font-size: 34px;
-  }
   .page-shell {
     padding-inline: 16px;
   }
 }
+
+.preparation-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 390px);
+  align-items: start;
+  gap: 28px;
+  max-width: 1100px;
+}
+.player-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+.player-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: var(--color-raised);
+  border-radius: 5px;
+}
+@media (max-width: 850px) {
+  .preparation-grid { grid-template-columns: 1fr; gap: 20px; }
+  .preparation-grid > :first-child { max-width: 600px; width: 100%; margin-inline: auto; }
+  .preparation-grid > section { grid-row: 1; }
+}
+
+.setup-board {
+  width: min(100%, max(360px, calc(100svh - 230px)), 620px);
+  margin-inline: auto;
+}
+@media (max-width: 850px) { .setup-board { width: 100%; } }

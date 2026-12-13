@@ -340,13 +340,17 @@ func (s *Service) handleAnalyse(ctx context.Context, job queue.Job) error {
 		// Every scouted player gets a personal bot by default: download more
 		// of their games and train in the background, unless one was trained
 		// in the last week. The practice board shows the time left.
+		botTimeClass := sc.TimeClass
+		if botTimeClass == "" {
+			botTimeClass = "all"
+		}
 		var fresh bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bot_models WHERE player_id = $1 AND created_at > now() - interval '7 days')`, player.ID).Scan(&fresh); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bot_models WHERE player_id = $1 AND time_class=$2 AND metrics->>'historyScope'='full_public' AND metrics->'coverage'->>'complete'='true' AND created_at > now() - interval '7 days')`, player.ID, botTimeClass).Scan(&fresh); err != nil {
 			return err
 		}
 		if !fresh {
-			if _, err := queue.Enqueue(ctx, tx, KindBotFetch, BotPayload{PlayerID: player.ID, TimeClass: sc.TimeClass},
-				queue.Options{Priority: 130, DedupeKey: fmt.Sprintf("%s:%d", KindBotFetch, player.ID), MaxAttempts: 3}); err != nil {
+			if _, err := queue.Enqueue(ctx, tx, KindBotFetch, BotPayload{PlayerID: player.ID, TimeClass: botTimeClass, FullHistory: true},
+				queue.Options{Priority: 130, DedupeKey: fmt.Sprintf("%s:%d:%s:true", KindBotFetch, player.ID, botTimeClass), MaxAttempts: 3}); err != nil {
 				return err
 			}
 		}

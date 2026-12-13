@@ -1,13 +1,13 @@
 """Personal opponent bots: a base band model fine-tuned on one player's moves.
 
-Pipeline (one `ml.bot` job per player, idempotent):
+Pipeline (one `ml.bot` job per player and time class, idempotent):
   1. Load every move the player made from Postgres (positions + moves tables).
-  2. Split by game: about 1 game in 7 is held out for evaluation.
+  2. Split by game into training, validation, and independent test games.
   3. Start from the base model for the player's rating band; freeze the stem
      and the lower blocks (they encode general chess knowledge), fine-tune the
      upper blocks and heads with a small learning rate and early stopping.
-  4. Fit a sampling temperature on held-out games (temperature scaling), so
-     the bot's variety matches the player's.
+  4. Fit a sampling temperature on held-out games (temperature scaling), to
+     calibrate move probabilities; this does not reproduce the player exactly.
   5. Keep the personal model only if it predicts the held-out moves better
      than the base model; otherwise the base model is served.
   6. Export to int8 ONNX and store it in Postgres (bot_models).
@@ -23,17 +23,16 @@ import os
 import tempfile
 import time
 import zlib
-from dataclasses import dataclass
 
-import chess
 import numpy as np
 import psycopg
 import torch
 import torch.nn.functional as F
 
+from .bot_data import MIN_POSITIONS, PlayerData, load_player, split_train_val_test
+from .bot_evaluate import evaluate_onnx, evaluate_positions
 from .data import Positions
-from .encoding import encode_board, planes_from_arrays
-from .evaluate import legal_masks
+from .encoding import planes_from_arrays
 from .export import to_int8
 from .jobs import Job, Permanent
 from .model import PolicyValueNet
@@ -42,8 +41,6 @@ from .train import load_model
 log = logging.getLogger("skewer.bot")
 
 BANDS = ["1100", "1500", "1900"]
-MIN_POSITIONS = 600  # about 20 games; below this a personal model is mostly noise
-MIN_CLOCK_CS = 2000  # skip moves made with under 20 s left: those are about the clock
 
 
 def lichess_equivalent(platform: str, ratings: dict[str, int], time_class: str | None = None) -> int | None:
@@ -71,77 +68,9 @@ def band_for(rating: int | None) -> str:
     return "1900"
 
 
-@dataclass
-class PlayerData:
-    pos: Positions
-    games: int
-
-
-def load_player(conn: psycopg.Connection, player_id: int, time_class: str | None = None) -> PlayerData:
-    """Every move the player made, optionally only in games of one time class
-    (bullet habits differ from blitz ones, so a blitz bot trains on blitz)."""
-    rows = conn.execute(
-        """SELECT gm.game_id, gm.ply, p.fen, gm.move_uci, g.result, gm.white_moved, gm.clock_cs
-           FROM game_moves gm
-           JOIN positions p ON p.hash = gm.hash_before
-           JOIN games g ON g.id = gm.game_id
-           WHERE gm.mover_id = %s AND (%s::text IS NULL OR g.time_class = %s)
-           ORDER BY gm.game_id, gm.ply""",
-        (player_id, time_class, time_class),
-    ).fetchall()
-    bbs, cast, ep, mv, wdl, ply, game = [], [], [], [], [], [], []
-    for game_id, p, fen, uci, result, white_moved, clock in rows:
-        if clock is not None and clock < MIN_CLOCK_CS:
-            continue
-        board = chess.Board(fen)
-        move = chess.Move.from_uci(uci)
-        if move.promotion not in (None, chess.QUEEN) or move not in board.legal_moves:
-            continue
-        e = encode_board(board)
-        f, t = move.from_square, move.to_square
-        if board.turn == chess.BLACK:
-            f, t = chess.square_mirror(f), chess.square_mirror(t)
-        res = {"1-0": 1, "0-1": -1}.get(result, 0)
-        bbs.append(e.bitboards)
-        cast.append(e.castling)
-        ep.append(e.ep)
-        mv.append(f * 64 + t)
-        wdl.append((res if white_moved else -res) + 1)
-        ply.append(p)
-        game.append(game_id)
-    n = len(mv)
-    pos = Positions(
-        bitboards=np.array(bbs, dtype=np.uint64).reshape(n, 12), castling=np.array(cast, dtype=np.uint8),
-        ep=np.array(ep, dtype=np.int8), move=np.array(mv, dtype=np.int64), wdl=np.array(wdl, dtype=np.int64),
-        elo=np.zeros(n, dtype=np.int32), ply=np.array(ply, dtype=np.int32), clock=np.zeros(n, dtype=np.int32),
-        game=np.array(game, dtype=np.uint32),
-    )
-    return PlayerData(pos, len(set(game)))
-
-
 def split_by_game(pos: Positions, holdout: int = 7) -> tuple[Positions, Positions]:
     h = np.array([zlib.crc32(int(g).to_bytes(8, "little")) % holdout == 0 for g in pos.game])
     return pos.take(np.nonzero(~h)[0]), pos.take(np.nonzero(h)[0])
-
-
-@torch.no_grad()
-def masked_logits(model: PolicyValueNet, pos: Positions, masks: np.ndarray) -> torch.Tensor:
-    model.eval()
-    out = []
-    for at in range(0, len(pos), 1024):
-        sl = slice(at, at + 1024)
-        x = torch.from_numpy(planes_from_arrays(pos.bitboards[sl], pos.castling[sl], pos.ep[sl]))
-        p, _ = model(x)
-        out.append(p.masked_fill(~torch.from_numpy(masks[sl]), float("-inf")))
-    return torch.cat(out)
-
-
-def move_metrics(logits: torch.Tensor, y: np.ndarray, temperature: float = 1.0) -> dict:
-    yt = torch.from_numpy(y)
-    top3 = logits.topk(3, dim=1).indices
-    nll = F.cross_entropy(logits / temperature, yt).item()
-    return {"top1": float((top3[:, 0] == yt).float().mean()), "top3": float((top3 == yt[:, None]).any(1).float().mean()),
-            "nll": nll}
 
 
 def fit_temperature(logits: torch.Tensor, y: np.ndarray) -> float:
@@ -152,7 +81,7 @@ def fit_temperature(logits: torch.Tensor, y: np.ndarray) -> float:
     return float(grid[int(np.argmin(losses))])
 
 
-def finetune(base: PolicyValueNet, train: Positions, val: Positions, val_masks: np.ndarray, *, freeze_blocks: int = 3,
+def finetune(base: PolicyValueNet, train: Positions, val: Positions, val_masks: np.ndarray | None = None, *, freeze_blocks: int = 3,
              lr: float = 5e-4, max_epochs: int = 12, patience: int = 2, batch: int = 256, seed: int = 7) -> tuple[PolicyValueNet, list[dict]]:
     torch.manual_seed(seed)
     model = copy.deepcopy(base).cpu()
@@ -180,7 +109,7 @@ def finetune(base: PolicyValueNet, train: Positions, val: Positions, val_masks: 
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
-        m = move_metrics(masked_logits(model, val, val_masks), val.move)
+        m = evaluate_positions(model, val)[0]
         m["epoch"] = epoch
         history.append(m)
         if m["nll"] < best_nll - 1e-4:
@@ -195,27 +124,43 @@ def finetune(base: PolicyValueNet, train: Positions, val: Positions, val_masks: 
 
 def build_bot(player_data: PlayerData, base: PolicyValueNet, base_name: str, out_dir: str) -> tuple[str, dict]:
     pos = player_data.pos
-    train, val = split_by_game(pos)
-    if len(val) < 100:
+    train, val, test = split_train_val_test(pos)
+    if len(train) == 0 or len(val) < 100:
         raise Permanent(f"not enough held-out moves ({len(val)}); scout more games first")
-    val_masks, _ = legal_masks(val)
-    base_logits = masked_logits(base, val, val_masks)
-    base_m = move_metrics(base_logits, val.move)
+    base_m = evaluate_positions(base, val)[0]
     t0 = time.time()
-    tuned, history = finetune(base, train, val, val_masks)
-    tuned_logits = masked_logits(tuned, val, val_masks)
-    tuned_m = move_metrics(tuned_logits, val.move)
+    tuned, history = finetune(base, train, val)
+    tuned_m = evaluate_positions(tuned, val)[0]
     use_personal = tuned_m["nll"] < base_m["nll"]
-    chosen, chosen_logits = (tuned, tuned_logits) if use_personal else (base, base_logits)
-    temp = fit_temperature(chosen_logits, val.move)
-    x_val = planes_from_arrays(val.bitboards, val.castling, val.ep)
+    chosen = tuned if use_personal else base
+    temperatures = np.round(np.arange(0.5, 2.01, 0.05), 2)
+    calibration = evaluate_positions(chosen, val, temperatures)
+    temp = float(temperatures[int(np.argmin([m["nll"] for m in calibration]))])
+    export_val = val.take(np.arange(min(len(val), 1024)))
+    x_val = planes_from_arrays(export_val.bitboards, export_val.castling, export_val.ep)
     x_train = planes_from_arrays(train.bitboards[:1024], train.castling[:1024], train.ep[:1024])
-    path, export = to_int8(chosen, x_train, x_val, val.move, out_dir, "bot")
+    path, export = to_int8(chosen, x_train, x_val, export_val.move, out_dir, "bot")
+    test_metrics = None
+    if len(test):
+        test_metrics = {
+            "base": evaluate_positions(base, test)[0],
+            "selected": evaluate_positions(chosen, test, (temp,))[0],
+            "deployed": evaluate_onnx(path, test, temp),
+        }
     metrics = {
+        "available_positions": player_data.available_positions,
+        "available_games": player_data.available_games,
+        "sampled_positions": player_data.sampled_positions,
+        "loaded_positions": len(pos), "position_limit": player_data.position_limit,
+        "training_scope": "all_stored_eligible_positions" if player_data.position_limit is None else "most_recent_stored_positions",
+        "dataset_limited": player_data.position_limit is not None and player_data.available_positions is not None and player_data.available_positions > player_data.position_limit,
+        "test": test_metrics, "test_positions": len(test),
+        "train_games": len(set(train.game)), "val_games": len(set(val.game)), "test_games": len(set(test.game)),
         "base_model": base_name, "personal": use_personal, "games": player_data.games,
         "train_positions": len(train), "val_positions": len(val),
         "base": base_m, "tuned": tuned_m, "history": history, "temperature": temp,
         "train_seconds": round(time.time() - t0, 1), "export": export,
+        "export_validation_positions": len(export_val),
     }
     return path, metrics
 
@@ -223,12 +168,18 @@ def build_bot(player_data: PlayerData, base: PolicyValueNet, base_name: str, out
 def handle_bot(dsn: str, models_dir: str) -> callable:
     def handler(job: Job) -> None:
         player_id = int(job.payload["playerId"])
+        time_class = job.payload.get("timeClass") or "all"
+        if time_class not in {"all", "bullet", "blitz", "rapid", "classical", "correspondence"}:
+            raise Permanent("invalid timeClass")
         with psycopg.connect(dsn) as conn:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            if conn.execute("SELECT EXISTS(SELECT 1 FROM bot_models WHERE training_job_id=%s)", (job.id,)).fetchone()[0]:
+                return
             row = conn.execute("SELECT platform, username, ratings FROM players WHERE id = %s", (player_id,)).fetchone()
             if row is None:
                 raise Permanent(f"player {player_id} not found")
             platform, username, ratings = row
-            data = load_player(conn, player_id, job.payload.get("timeClass") or None)
+            data = load_player(conn, player_id, time_class, max_positions=None if job.payload.get("fullHistory", False) else 100_000)
             if len(data.pos) < MIN_POSITIONS:
                 tc = job.payload.get("timeClass") or "all"
                 raise Permanent(f"only {len(data.pos)} usable moves for {username} in {tc} games; "
@@ -238,14 +189,29 @@ def handle_bot(dsn: str, models_dir: str) -> callable:
             base = load_model(os.path.join(models_dir, f"{base_name}.pt"))
             with tempfile.TemporaryDirectory() as tmp:
                 path, metrics = build_bot(data, base, base_name, tmp)
+                metrics["timeClass"] = time_class
+                metrics["historyScope"] = "full_public" if job.payload.get("fullHistory", False) else "recent"
+                metrics["coverage"] = None
+                fetch_id = job.payload.get("fetchJobId")
+                if fetch_id is not None:
+                    coverage = conn.execute(
+                        """SELECT complete, fetched_games, new_games, full_history FROM bot_fetch_runs
+                           WHERE job_id=%s AND player_id=%s AND time_class=%s""",
+                        (fetch_id, player_id, time_class),
+                    ).fetchone()
+                    if coverage is None or not coverage[0] or coverage[3] != job.payload.get("fullHistory", False):
+                        raise Permanent("fetch coverage is missing or incomplete")
+                    metrics["coverage"] = {"complete": coverage[0], "fetchedGames": coverage[1], "newGames": coverage[2]}
+                elif job.payload.get("fullHistory", False):
+                    raise Permanent("full history training requires completed fetch coverage")
                 with open(path, "rb") as f:
                     blob = f.read()
             sha = hashlib.sha256(blob).hexdigest()
             conn.execute(
-                """INSERT INTO bot_models (player_id, base_model, personal, games, positions, temperature, onnx, sha256, metrics)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                """INSERT INTO bot_models (player_id, base_model, personal, games, positions, temperature, onnx, sha256, metrics, time_class, training_job_id)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (training_job_id) DO NOTHING""",
                 (player_id, base_name, metrics["personal"], data.games, len(data.pos), metrics["temperature"], blob, sha,
-                 json.dumps(metrics)),
+                 json.dumps(metrics), time_class, job.id),
             )
             conn.commit()
             log.info("bot ready for %s: personal=%s top1 base %.3f -> tuned %.3f, T=%.2f", username, metrics["personal"],

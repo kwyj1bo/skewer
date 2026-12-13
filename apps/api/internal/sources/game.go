@@ -65,9 +65,12 @@ type Game struct {
 
 // FetchOptions selects games to fetch.
 type FetchOptions struct {
-	TimeClass string    // "all" or one time class
-	Max       int       // stop after this many games
-	Since     time.Time // only games that ended after this (zero = no limit)
+	AllHistory bool               // explicitly traverse all available supported public games
+	Cursor     string             // provider checkpoint, inclusive when resuming a stream
+	Checkpoint func(string) error // called only after games have been persisted
+	TimeClass  string             // "all" or one time class
+	Max        int                // stop after this many games
+	Since      time.Time          // only games that ended after this (zero = no limit)
 }
 
 // Fetcher streams a player's games, newest first.

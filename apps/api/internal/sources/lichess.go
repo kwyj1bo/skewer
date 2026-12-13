@@ -154,18 +154,26 @@ func (l *Lichess) FetchGames(ctx context.Context, username string, opt FetchOpti
 	}
 	defer l.release()
 	q := url.Values{}
-	q.Set("max", fmt.Sprint(opt.Max))
+	if !opt.AllHistory {
+		q.Set("max", fmt.Sprint(opt.Max))
+	}
+	if opt.Cursor != "" {
+		q.Set("until", opt.Cursor)
+	}
 	q.Set("moves", "true")
 	q.Set("clocks", "true")
 	q.Set("evals", "true")
 	q.Set("opening", "false") // Skewer names openings itself
 	q.Set("finished", "true")
-	if opt.TimeClass != "" && opt.TimeClass != "all" {
+	switch opt.TimeClass {
+	case "", "all":
+		q.Set("perfType", "ultraBullet,bullet,blitz,rapid,classical,correspondence")
+	case TimeBullet:
+		q.Set("perfType", "ultraBullet,bullet")
+	default:
 		q.Set("perfType", opt.TimeClass)
-	} else {
-		q.Set("perfType", "bullet,blitz,rapid,classical,correspondence")
 	}
-	if !opt.Since.IsZero() {
+	if !opt.AllHistory && !opt.Since.IsZero() {
 		q.Set("since", fmt.Sprint(opt.Since.UnixMilli()+1))
 	}
 	u := fmt.Sprintf("%s/api/games/user/%s?%s", l.BaseURL, url.PathEscape(username), q.Encode())
@@ -187,6 +195,9 @@ func (l *Lichess) FetchGames(ctx context.Context, username string, opt FetchOpti
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 0, 1<<20), 8<<20)
 	for sc.Scan() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		line := sc.Bytes()
 		if len(line) == 0 {
 			continue
@@ -201,6 +212,11 @@ func (l *Lichess) FetchGames(ctx context.Context, username string, opt FetchOpti
 		}
 		if err := emit(g); err != nil {
 			return err
+		}
+		if opt.Checkpoint != nil && lg.CreatedAt > 0 {
+			if err := opt.Checkpoint(fmt.Sprint(lg.CreatedAt + 1)); err != nil {
+				return err
+			}
 		}
 	}
 	return sc.Err()

@@ -286,9 +286,27 @@ func TestBotEndpoints(t *testing.T) {
 		t.Fatalf("job state: %v", job)
 	}
 	var botID int64
-	if err := s.store.Pool.QueryRow(ctx, `INSERT INTO bot_models (player_id, base_model, personal, games, positions, temperature, onnx, sha256, metrics)
-		VALUES ($1, 'base-1500', true, 80, 3000, 1.1, '\x01020304', 'abc', '{}') RETURNING id`, p.ID).Scan(&botID); err != nil {
+	if err := s.store.Pool.QueryRow(ctx, `INSERT INTO bot_models (player_id, base_model, personal, games, positions, temperature, onnx, sha256, metrics, time_class)
+		VALUES ($1, 'base-1500', true, 80, 3000, 1.1, '\x01020304', 'abc', '{}', 'all') RETURNING id`, p.ID).Scan(&botID); err != nil {
 		t.Fatal(err)
+	}
+	rapidResponse, err := http.Get(fmt.Sprintf("%s/api/players/%d/bot?timeClass=rapid", ts.URL, p.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rapid map[string]any
+	if err := json.NewDecoder(rapidResponse.Body).Decode(&rapid); err != nil {
+		t.Fatal(err)
+	}
+	rapidResponse.Body.Close()
+	if rapid["bot"] != nil || rapid["job"] != nil {
+		t.Fatalf("cross-class bot or job: %v", rapid)
+	}
+	for _, tc := range []string{"rapid", "blitz"} {
+		response, body := postJSON(t, fmt.Sprintf("%s/api/players/%d/bot?timeClass=%s&fullHistory=true", ts.URL, p.ID, tc), map[string]any{})
+		if response.StatusCode != 202 || body["queued"] != true {
+			t.Fatalf("scoped train: %d %v", response.StatusCode, body)
+		}
 	}
 	out := get()
 	if out["modelUrl"] != fmt.Sprintf("/api/bots/%d.onnx", botID) {

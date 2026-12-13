@@ -132,13 +132,20 @@ export type BotMetrics = {
   base_model: string; personal: boolean; games: number; train_positions: number; val_positions: number;
   base: { top1: number; top3: number; nll: number }; tuned: { top1: number; top3: number; nll: number };
   temperature: number;
+  timeClass?: string;
+  historyScope?: "full_public" | "recent";
+  coverage?: { complete: boolean; fetchedGames: number; newGames: number };
+  available_positions?: number; available_games?: number; loaded_positions?: number;
+  dataset_limited?: boolean; test_positions?: number; test_games?: number;
+  test?: { deployed?: { top1: number; top3: number; nll: number }; base: { top1: number; top3: number; nll: number }; selected: { top1: number; top3: number; nll: number } } | null;
 };
 
 export type BotInfo = {
   baseModel: string;
   modelUrl?: string;
+  coverage?: { timeClass: string; fullHistory: boolean; complete: boolean; fetchedGames: number; newGames: number };
   bot?: { id: number; baseModel: string; personal: boolean; games: number; positions: number; temperature: number; metrics: BotMetrics; createdAt: string };
-  job?: { kind?: "bot.fetch" | "ml.bot"; status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };
+  job?: { fullHistory?: boolean; kind?: "bot.fetch" | "ml.bot"; status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };
   /** Share of the player's moves that were mistakes or blunders, per game phase (from their latest scout). */
   errorRates?: Partial<Record<"opening" | "middlegame" | "endgame", number>>;
   /** Estimated seconds until the bot is ready, while a bot job is queued or running. */

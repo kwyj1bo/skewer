@@ -12,6 +12,7 @@ import (
 // Bot is a trained opponent model (without its bytes).
 type Bot struct {
 	ID          int64           `json:"id"`
+	TimeClass   string          `json:"timeClass"`
 	PlayerID    int64           `json:"playerId"`
 	BaseModel   string          `json:"baseModel"`
 	Personal    bool            `json:"personal"`
@@ -26,17 +27,22 @@ type Bot struct {
 // BotJob is the state of the newest bot job for a player: bot.fetch while
 // their games download, then ml.bot while the model trains.
 type BotJob struct {
-	Kind      string    `json:"kind"`
-	Status    string    `json:"status"`
-	Error     *string   `json:"error,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	FullHistory bool      `json:"fullHistory"`
+	Kind        string    `json:"kind"`
+	Status      string    `json:"status"`
+	Error       *string   `json:"error,omitempty"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
-func (s *Store) LatestBot(ctx context.Context, playerID int64) (Bot, error) {
+func (s *Store) LatestBot(ctx context.Context, playerID int64, timeClass ...string) (Bot, error) {
+	tc := "all"
+	if len(timeClass) > 0 && timeClass[0] != "" {
+		tc = timeClass[0]
+	}
 	var b Bot
-	err := s.Pool.QueryRow(ctx, `SELECT id, player_id, base_model, personal, games, positions, temperature, sha256, metrics, created_at
-		FROM bot_models WHERE player_id = $1 ORDER BY created_at DESC LIMIT 1`, playerID).
-		Scan(&b.ID, &b.PlayerID, &b.BaseModel, &b.Personal, &b.Games, &b.Positions, &b.Temperature, &b.SHA256, &b.Metrics, &b.CreatedAt)
+	err := s.Pool.QueryRow(ctx, `SELECT id, player_id, time_class, base_model, personal, games, positions, temperature, sha256, metrics, created_at
+		FROM bot_models WHERE player_id = $1 AND time_class=$2 ORDER BY created_at DESC LIMIT 1`, playerID, tc).
+		Scan(&b.ID, &b.PlayerID, &b.TimeClass, &b.BaseModel, &b.Personal, &b.Games, &b.Positions, &b.Temperature, &b.SHA256, &b.Metrics, &b.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, ErrNotFound
 	}
@@ -54,11 +60,15 @@ func (s *Store) BotModel(ctx context.Context, id int64) ([]byte, string, error) 
 	return blob, sha, err
 }
 
-func (s *Store) LatestBotJob(ctx context.Context, playerID int64) (BotJob, error) {
+func (s *Store) LatestBotJob(ctx context.Context, playerID int64, timeClass ...string) (BotJob, error) {
+	tc := "all"
+	if len(timeClass) > 0 && timeClass[0] != "" {
+		tc = timeClass[0]
+	}
 	var j BotJob
-	err := s.Pool.QueryRow(ctx, `SELECT kind, status, last_error, updated_at FROM jobs
-		WHERE kind IN ('bot.fetch', 'ml.bot') AND (payload->>'playerId')::bigint = $1 ORDER BY id DESC LIMIT 1`, playerID).
-		Scan(&j.Kind, &j.Status, &j.Error, &j.UpdatedAt)
+	err := s.Pool.QueryRow(ctx, `SELECT kind, status, last_error, updated_at, coalesce((payload->>'fullHistory')::boolean,false) FROM jobs
+		WHERE kind IN ('bot.fetch', 'ml.bot') AND (payload->>'playerId')::bigint = $1 AND coalesce(nullif(payload->>'timeClass',''),'all')=$2 ORDER BY id DESC LIMIT 1`, playerID, tc).
+		Scan(&j.Kind, &j.Status, &j.Error, &j.UpdatedAt, &j.FullHistory)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return j, ErrNotFound
 	}
@@ -67,13 +77,15 @@ func (s *Store) LatestBotJob(ctx context.Context, playerID int64) (BotJob, error
 
 // PhaseErrorRates returns, per game phase, the share of the player's moves
 // that were mistakes or blunders, from their newest finished scout of that
-// time class (any time class if none matches). The opponent bot uses it to
-// make mistakes about as often as the player does.
+// exact time class. Empty scope means an all-class report, with no fallback.
 func (s *Store) PhaseErrorRates(ctx context.Context, playerID int64, timeClass string) (map[string]float64, error) {
+	if timeClass == "" {
+		timeClass = "all"
+	}
 	var raw []byte
 	err := s.Pool.QueryRow(ctx, `SELECT report->'phases' FROM scouts
-		WHERE player_id = $1 AND status = 'done' AND report ? 'phases'
-		ORDER BY (time_class = $2) DESC, finished_at DESC LIMIT 1`, playerID, timeClass).Scan(&raw)
+		WHERE player_id = $1 AND time_class = $2 AND status = 'done' AND report ? 'phases'
+		ORDER BY finished_at DESC LIMIT 1`, playerID, timeClass).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -103,7 +115,27 @@ func (s *Store) PhaseErrorRates(ctx context.Context, playerID int64, timeClass s
 func (s *Store) TrainingMoves(ctx context.Context, playerID int64, timeClass string) (int, error) {
 	var n int
 	err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM game_moves gm JOIN games g ON g.id = gm.game_id
-		WHERE gm.mover_id = $1 AND ($2 = '' OR g.time_class = $2) AND (gm.clock_cs IS NULL OR gm.clock_cs >= 2000)`,
+		WHERE gm.mover_id = $1 AND ($2 IN ('', 'all') OR g.time_class = $2) AND (gm.clock_cs IS NULL OR gm.clock_cs >= 2000)`,
 		playerID, timeClass).Scan(&n)
 	return n, err
+}
+
+// BotCoverage reports persisted supported games, not private or excluded variants.
+type BotCoverage struct {
+	TimeClass    string `json:"timeClass"`
+	FullHistory  bool   `json:"fullHistory"`
+	Complete     bool   `json:"complete"`
+	FetchedGames int    `json:"fetchedGames"`
+	NewGames     int    `json:"newGames"`
+}
+
+func (s *Store) BotCoverage(ctx context.Context, playerID int64, tc string) (BotCoverage, error) {
+	if tc == "" {
+		tc = "all"
+	}
+	var c BotCoverage
+	err := s.Pool.QueryRow(ctx, `SELECT time_class,full_history,complete,fetched_games,new_games
+        FROM bot_fetch_runs WHERE player_id=$1 AND time_class=$2 ORDER BY job_id DESC LIMIT 1`, playerID, tc).
+		Scan(&c.TimeClass, &c.FullHistory, &c.Complete, &c.FetchedGames, &c.NewGames)
+	return c, err
 }

@@ -13,32 +13,39 @@ export function playLink(scoutId: string, yours: PlayingColor = "white"): string
   return `/play?${new URLSearchParams({ scout: scoutId, color: yours })}`;
 }
 
-/** A personal model is only claimed when the API also supplies its file. */
+/** Admission and status use the same evidence of completed personal training. */
+export function personalModelReady(info: BotInfo | null): boolean {
+  const model = info?.bot;
+  return Boolean(model?.personal && info?.modelUrl && model.metrics?.historyScope === "full_public"
+    && model.metrics.coverage?.complete && !model.metrics.dataset_limited);
+}
+
 export function botReadiness(info: BotInfo | null) {
   if (!info)
-    return { title: "Checking the opponent model", detail: "Their historical moves are available after scouting." };
+    return { title: "Checking the opponent model", detail: "Checking training scope and model availability." };
   const busy = info.job?.status === "queued" || info.job?.status === "running";
-  if (info.bot?.personal && info.modelUrl) {
+  if (personalModelReady(info)) {
     return {
-      title: "Personal model ready",
-      detail: `Learned from ${info.bot.games} games. It approximates their choices; it cannot reproduce every move.`,
+      title: busy ? "Personal model ready · refreshing" : "Personal model ready",
+      detail: `Learned from ${info.bot!.games} games after a full public import. It approximates their choices; it cannot reproduce every move.`,
     };
   }
   if (busy)
     return {
       title: "Personal model training",
-      detail:
-        "Rehearse their historical openings now. A general human model fills in outside their games until training finishes.",
+      detail: "Full-history training is not ready. The work continues in the background; return here when it finishes.",
     };
   if (info.job?.status === "dead")
     return {
       title: "Training needs another attempt",
-      detail: "Historical moves still work. Outside those positions, a general human model plays.",
+      detail: "Review the training error and retry. You can explicitly choose a general model for practice.",
     };
+  if (info.bot?.personal && info.modelUrl)
+    return { title: "Partial personal model", detail: "This model lacks verified full-history training. Retrain or explicitly choose the partial model." };
   return {
     title: "Historical repertoire ready",
-    detail:
-      "A general human model fills in outside their games. Train a personal model to learn more of their choices.",
+    detail: info.bot ? "Personal training did not improve move prediction. A general model is available for optional practice."
+      : "Train a personal model on their public history before starting a personal-model session.",
   };
 }
 

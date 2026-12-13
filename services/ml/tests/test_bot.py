@@ -1,11 +1,14 @@
 import chess
 import numpy as np
 import onnxruntime as ort
+import pytest
 import torch
 
 from skewer_ml.bot import PlayerData, band_for, build_bot, fit_temperature, lichess_equivalent, split_by_game
+from skewer_ml.bot_evaluate import evaluate_onnx, move_metrics
 from skewer_ml.data import Positions
-from skewer_ml.encoding import encode_board, move_index
+from skewer_ml.encoding import encode_board, move_index, planes_from_arrays
+from skewer_ml.evaluate import legal_masks
 from skewer_ml.model import ModelConfig, PolicyValueNet
 
 
@@ -63,3 +66,69 @@ def test_build_bot_learns_a_habit_and_exports(tmp_path):
     out = s.run(None, {"planes": np.zeros((2, 17, 8, 8), dtype=np.float32)})
     assert out[0].shape == (2, 4096) and out[1].shape == (2, 3)
     assert 0.5 <= m["temperature"] <= 2.0
+    assert m["train_positions"] + m["val_positions"] + m["test_positions"] == len(data.pos)
+    assert m["test"]["selected"]["top1"] > m["test"]["base"]["top1"]
+    assert not m["dataset_limited"]
+    assert m["test"]["deployed"]["positions"] == m["test_positions"]
+    assert 0 <= m["test"]["deployed"]["top1"] <= 1
+
+    # Compare unequal batches, including positions beyond the export's 1,024-position sample.
+    assert len(data.pos) > 1024
+    planes = planes_from_arrays(data.pos.bitboards, data.pos.castling, data.pos.ep)
+    logits = torch.from_numpy(s.run(None, {"planes": planes})[0])
+    masks, _ = legal_masks(data.pos)
+    expected = move_metrics(logits.masked_fill(~torch.from_numpy(masks), float("-inf")), data.pos.move, m["temperature"])
+    with open(path, "rb") as model_file:
+        deployed = evaluate_onnx(model_file.read(), data.pos, m["temperature"], batch_size=257)
+    assert deployed["positions"] == len(data.pos)
+    for key in ("top1", "top3", "nll"):
+        assert deployed[key] == pytest.approx(expected[key], abs=1e-6)
+
+
+def test_all_time_class_does_not_filter_out_every_game():
+    from skewer_ml.bot import load_player
+
+    class Connection:
+        def execute(self, query, params):
+            assert params[:3] == (42, None, None)
+            return self
+
+        def fetchone(self):
+            return (0, 0)
+
+        def cursor(self, name):
+            return self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def __iter__(self):
+            return iter([])
+
+    assert load_player(Connection(), 42, "all").games == 0
+
+
+def test_independent_test_games_are_disjoint():
+    from skewer_ml.bot import split_train_val_test
+
+    data = synthetic_player(140)
+    train, val, test = split_train_val_test(data.pos)
+    assert len(train) + len(val) + len(test) == len(data.pos)
+    assert len(test) > 100
+    assert not set(train.game) & set(val.game)
+    assert not set(train.game) & set(test.game)
+    assert not set(val.game) & set(test.game)
+
+
+@pytest.mark.parametrize("batch_size,temperature", [(0, 1.0), (512, 0), (512, float("nan"))])
+def test_deployed_evaluation_rejects_invalid_options(batch_size, temperature):
+    with pytest.raises(ValueError, match="must be positive"):
+        evaluate_onnx(b"unused", synthetic_player(1).pos, temperature, batch_size=batch_size)
+
+
+def test_deployed_evaluation_rejects_empty_dataset():
+    with pytest.raises(ValueError, match="empty dataset"):
+        evaluate_onnx(b"unused", synthetic_player().pos.take(np.array([], dtype=np.int64)))

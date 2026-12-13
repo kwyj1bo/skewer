@@ -29,6 +29,12 @@ FEN = {"type": "string", "description": "Position in FEN. Use the fen from the c
 
 TOOLS: list[dict] = [
     {
+        "name": "compare_last_move",
+        "description": "Verify the last played move and compare engine evaluations before and after it, with exact resulting board facts. "
+                       "Use this for why the last move was bad. Requires previousFen and lastMove in context. Scores are White's perspective.",
+        "input_schema": _schema({}),
+    },
+    {
         "name": "position_facts",
         "description": "Exact facts about a position: side to move, material, checks, captures, mate in one, hanging pieces, "
                        "castling rights and every piece's square. Call this before saying anything about what is on the board.",
@@ -100,9 +106,12 @@ class Context:
     username: str | None = None
     time_class: str | None = None
     rating: int | None = None
+    previous_fen: str | None = None
+    last_move: str | None = None
 
     def describe(self) -> str:
-        d = {"fen": self.fen, "opponent": self.username, "timeClass": self.time_class, "opponentRating": self.rating,
+        d = {"fen": self.fen, "previousFen": self.previous_fen, "lastMove": self.last_move,
+             "opponent": self.username, "timeClass": self.time_class, "opponentRating": self.rating,
              "scoutLoaded": self.scout_id is not None}
         return json.dumps({k: v for k, v in d.items() if v is not None}, sort_keys=True)
 
@@ -150,6 +159,17 @@ class Toolbox:
         return {"fen": board.fen(), "perspective": "white", "lines": [
             {"move": ln["san"], "score": f"mate {ln['mate']}" if ln.get("mate") is not None else round(ln["cp"] / 100, 2),
              "line": " ".join(ln.get("pvSan", [])[:8]), "depth": ln.get("depth")} for ln in lines]}
+
+    def _compare_last_move(self, a: dict, ctx: Context) -> dict:
+        if ctx.previous_fen is None or ctx.last_move is None:
+            raise ToolError("The previous position and last move are missing. Supply previousFen and lastMove.")
+        played = facts.play_line(ctx.previous_fen, [ctx.last_move])
+        if not played["ok"] or played["fen"] != facts.parse(ctx.fen).fen():
+            raise ToolError("The last move does not produce the current position.")
+        return {"played": played["played"][0], "perspective": "white",
+                "before": self._engine_eval({"fen": ctx.previous_fen}, ctx),
+                "after": self._engine_eval({"fen": ctx.fen}, ctx),
+                "facts": facts.position_facts(ctx.fen)}
 
     def _human_eval(self, a: dict, ctx: Context) -> dict:
         board = facts.parse(a.get("fen") or ctx.fen)

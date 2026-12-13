@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import "./globals.css";
 
+import { AIConnectionProvider } from "@/components/assistant/ai-connection";
 import SiteNav from "@/components/site-nav";
 import DesignPreferences from "@/components/design-preferences";
 
@@ -15,9 +16,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className="h-full antialiased">
       <body className="flex min-h-full flex-col bg-surface text-fg">
-        <SiteNav />
-        {children}
-        <DesignPreferences />
+        <AIConnectionProvider>
+          <SiteNav />
+          {children}
+          <DesignPreferences />
+        </AIConnectionProvider>
       </body>
     </html>
   );

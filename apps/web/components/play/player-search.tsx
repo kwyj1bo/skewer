@@ -67,8 +67,7 @@ export default function PlayerSearch() {
         {busy ? "Finding their games…" : "Prepare this opponent"}
       </button>
       <p className="text-sm leading-relaxed text-muted">
-        We scout their latest 100 games first. Then choose your colour and play their repertoire. Personal training runs
-        in the background.
+        A quick report uses their latest 100 games. Personal training imports their full public history for the time control you select.
       </p>
       {error && (
         <p role="alert" className="text-sm text-loss">

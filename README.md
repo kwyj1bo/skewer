@@ -2,11 +2,11 @@
 
 **Know your opponent before your first move.**
 
-Give Skewer a Lichess or Chess.com username, or a PGN file. It reads the player's public games, scores every position with Stockfish, and builds a preparation workspace: what they play, where they go wrong, positions to practise, and a one-page plan for your game. Every number says how many games it rests on.
+Give Skewer a Lichess or Chess.com username, or a PGN file. A quick report analyzes a selected game sample with Stockfish. A separate job imports the full public archive and trains a personal neural opponent. Study their repertoire, build a battle plan, and rehearse against their learned choices. Every number shows its game sample.
 
 Skewer is for preparation before or after a game. It reads public game archives only and must not be used during a game.
 
-![The Openings lab: hikaru's games as Black after 1.e4 c5](docs/screenshots/openings.png)
+![The practice room with a real trained opponent and the labelled demo coach](docs/screenshots/opponent-practice.png)
 
 ## The workspace
 
@@ -29,12 +29,13 @@ A scout produces one report with six views. Each view has its own URL, so you ca
 
 Skewer also has:
 
-- **Play a specific opponent.** Open `/play` and enter a Lichess or Chess.com username. Choose your color and a starting position. Reports also link directly to this screen. Historical replies come from the report's games. Outside the archive, a personal model plays if available. Otherwise, a general human model stands in. The screen shows model readiness and labels engine fallbacks. These models approximate historical choices. They do not reproduce a person exactly.
+- **Train, then play a specific opponent.** Enter a username and select your color. Skewer imports their full public standard-game history for the selected time control, then fine-tunes a neural network on their eligible moves. Training uses separate games for validation and independent testing. The board waits for an accepted full-history personal model. A general or partial model requires explicit selection. Personal mode refuses engine substitution when the model fails. These models approximate choices, not a person's exact decisions. See [the training and coach specification](docs/opponent-training.md).
+
 - **Opponent desk.** Open `/opponents` to search up to 50 recent reports stored in this browser. Each report has Prepare and Play actions.
 
 ![Choose your color and check the personal model before a rehearsal](docs/screenshots/opponent-setup.png)
 
-- **Assistant and MCP server.** Ask about a position or the opponent. The language model does not play chess: it calls tools (Stockfish, the human-move network, the opponent's games, opening references, read-only SQL) and every move in an answer is checked for legality.
+- **Practice coach and MCP server.** Connect an Anthropic API key beside the board, or use the configured server key. User keys stay in tab memory and request headers. Ask why the last move was bad: the assistant verifies the move and compares engine analysis before and after it. The language model does not calculate chess: it calls tools (Stockfish, the human-move network, the opponent's games, opening references, read-only SQL) and every move in an answer is checked for legality.
 - **Watchlist.** Sign in with Lichess and follow players. They are re-scouted daily, and you see what changed.
 
 ## How the numbers are made
@@ -106,7 +107,7 @@ cd apps/api && go run ./cmd/worker
 cd apps/web && npm install && npm run dev
 ```
 
-Open http://localhost:3000. The frontend proxies `/api` to `BACKEND_URL` (default `http://127.0.0.1:8088`). Optional services:
+Open http://localhost:3000. The frontend proxies `/api` to `BACKEND_URL` (default `http://127.0.0.1:8088`). The Go worker imports archives and the ML worker trains personal models. Start the ML worker and assistant in separate terminals:
 
 ```bash
 cd services/ml && MODELS_DIR=models uv run python -m skewer_ml.worker

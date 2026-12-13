@@ -11,6 +11,7 @@ import (
 	"github.com/kwyj1bo/skewer/apps/api/internal/metrics"
 	"github.com/kwyj1bo/skewer/apps/api/internal/queue"
 	"github.com/kwyj1bo/skewer/apps/api/internal/scout"
+	"github.com/kwyj1bo/skewer/apps/api/internal/sources"
 	"github.com/kwyj1bo/skewer/apps/api/internal/store"
 )
 
@@ -66,13 +67,17 @@ func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"baseModel": BaseModelFor(p.Platform, p.Ratings, r.URL.Query().Get("timeClass"))}
-	if b, err := s.store.LatestBot(r.Context(), p.ID); err == nil {
+	if b, err := s.store.LatestBot(r.Context(), p.ID, r.URL.Query().Get("timeClass")); err == nil {
 		out["bot"] = b
 		out["modelUrl"] = fmt.Sprintf("/api/bots/%d.onnx", b.ID)
 	}
-	if j, err := s.store.LatestBotJob(r.Context(), p.ID); err == nil {
+	coverage, coverageErr := s.store.BotCoverage(r.Context(), p.ID, r.URL.Query().Get("timeClass"))
+	if coverageErr == nil {
+		out["coverage"] = coverage
+	}
+	if j, err := s.store.LatestBotJob(r.Context(), p.ID, r.URL.Query().Get("timeClass")); err == nil {
 		out["job"] = j
-		if j.Status == "queued" || j.Status == "running" {
+		if (j.Status == "queued" || j.Status == "running") && !(j.Kind == "bot.fetch" && j.FullHistory) {
 			tc := r.URL.Query().Get("timeClass")
 			moves, _ := s.store.TrainingMoves(r.Context(), p.ID, tc)
 			out["etaSeconds"] = int(botETA(j, p.Platform, moves, s.cfg.BotTrainGames, time.Now()).Seconds())
@@ -90,6 +95,23 @@ func (s *Server) handleTrainBot(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	tc := r.URL.Query().Get("timeClass")
+	if tc == "" {
+		tc = "all"
+	}
+	if !sources.ValidTimeClass(tc) {
+		writeError(w, http.StatusBadRequest, "bad timeClass")
+		return
+	}
+	full := false
+	if raw := r.URL.Query().Get("fullHistory"); raw != "" {
+		var err error
+		full, err = strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad fullHistory")
+			return
+		}
+	}
 	rk, _ := s.rateKey(r)
 	if ok, wait := s.scouts.allow(rk, s.cfg.ScoutsPerHour/60); !ok {
 		metrics.RateLimited.WithLabelValues("bots").Inc()
@@ -98,8 +120,8 @@ func (s *Server) handleTrainBot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Download their games first (bot.fetch), which then queues training (ml.bot).
-	id, err := queue.Enqueue(r.Context(), s.store.Pool, scout.KindBotFetch, scout.BotPayload{PlayerID: p.ID, TimeClass: r.URL.Query().Get("timeClass")},
-		queue.Options{Priority: 60, DedupeKey: fmt.Sprintf("%s:%d", scout.KindBotFetch, p.ID), MaxAttempts: 3})
+	id, err := queue.Enqueue(r.Context(), s.store.Pool, scout.KindBotFetch, scout.BotPayload{PlayerID: p.ID, TimeClass: tc, FullHistory: full},
+		queue.Options{Priority: 60, DedupeKey: fmt.Sprintf("%s:%d:%s:%t", scout.KindBotFetch, p.ID, tc, full), MaxAttempts: 3})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Could not queue training.")
 		return

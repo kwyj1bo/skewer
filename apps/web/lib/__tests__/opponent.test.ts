@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { botReadiness, opponentColor, playLink, rehearsalPositions } from "../opponent";
-import type { BotInfo, Report } from "../types";
+import type { BotInfo, BotMetrics, Report } from "../types";
 
 describe("opponent rehearsal", () => {
+  it("does not call a partial personal model ready while full-history training runs", () => {
+    const partial = { modelUrl: "/api/bots/1.onnx", bot: { personal: true, games: 2000, metrics: { historyScope: "recent" } }, job: { status: "running" } } as BotInfo;
+    expect(botReadiness(partial).title).toBe("Personal model training");
+    expect(botReadiness({ ...partial, job: undefined }).title).toBe("Partial personal model");
+  });
+
   it("maps the user's side to the other side and preserves the report", () => {
     expect(opponentColor("white")).toBe("black");
     expect(opponentColor("black")).toBe("white");
@@ -17,7 +23,10 @@ describe("opponent rehearsal", () => {
     } as BotInfo;
     expect(botReadiness(info).title).toBe("Historical repertoire ready");
     expect(botReadiness({ ...info, job: { status: "running", updatedAt: "" } }).title).toBe("Personal model training");
-    expect(botReadiness({ ...info, bot: { ...info.bot!, personal: true } }).title).toBe("Personal model ready");
+    expect(botReadiness({ ...info, bot: { ...info.bot!, personal: true } }).title).toBe("Partial personal model");
+    expect(botReadiness({ ...info, bot: { ...info.bot!, personal: true,
+      metrics: { historyScope: "full_public", coverage: { complete: true } } as BotMetrics,
+    } }).title).toBe("Personal model ready");
     expect(botReadiness({ ...info, bot: { ...info.bot!, personal: true }, modelUrl: undefined }).title).not.toBe(
       "Personal model ready",
     );

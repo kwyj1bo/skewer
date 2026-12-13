@@ -52,3 +52,77 @@ func TestBotFetchStoresGamesThenQueuesTraining(t *testing.T) {
 		t.Fatalf("after redelivery: %d training jobs, want 1", queued)
 	}
 }
+
+func TestBotFetchStopsOnInsertFailure(t *testing.T) {
+	pool := testutil.DB(t)
+	ctx := context.Background()
+	player, err := store.UpsertPlayer(ctx, pool, sources.PlatformLichess, "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := game(1, "target", "a", "1-0", "not-a-move")
+	f := &fakeFetcher{games: []sources.Game{broken}}
+	svc := &Service{Store: store.New(pool), Fetchers: map[string]sources.Fetcher{sources.PlatformLichess: f}, Log: testutil.Logger()}
+	body, _ := json.Marshal(BotPayload{PlayerID: player.ID, TimeClass: "rapid", FullHistory: true})
+	if err := svc.handleBotFetch(ctx, queue.Job{ID: 91, Payload: body}); err == nil {
+		t.Fatal("insert failure must stop training")
+	}
+	var queued int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind='ml.bot'`).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 0 {
+		t.Fatal("training queued after failed persistence")
+	}
+	var complete bool
+	if err := pool.QueryRow(ctx, `SELECT complete FROM bot_fetch_runs WHERE job_id=91`).Scan(&complete); err != nil {
+		t.Fatal(err)
+	}
+	if complete {
+		t.Fatal("failed fetch claimed complete coverage")
+	}
+}
+
+func TestFullHistoryCoverageCountsPersistedGamesAcrossRetry(t *testing.T) {
+	pool := testutil.DB(t)
+	ctx := context.Background()
+	player, err := store.UpsertPlayer(ctx, pool, sources.PlatformLichess, "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeFetcher{games: []sources.Game{game(1, "target", "a", "1-0", "e4", "e5"), game(2, "target", "b", "1-0", "invalid")}}
+	svc := &Service{Store: store.New(pool), Fetchers: map[string]sources.Fetcher{sources.PlatformLichess: f}, Log: testutil.Logger()}
+	body, _ := json.Marshal(BotPayload{PlayerID: player.ID, TimeClass: "blitz", FullHistory: true})
+	job := queue.Job{ID: 99, Payload: body}
+	if err := svc.handleBotFetch(ctx, job); err == nil {
+		t.Fatal("expected failed second game")
+	}
+	coverage, err := svc.Store.BotCoverage(ctx, player.ID, "blitz")
+	if err != nil || coverage.Complete || coverage.FetchedGames != 1 || coverage.NewGames != 1 {
+		t.Fatalf("partial coverage: %+v %v", coverage, err)
+	}
+	f.games[1] = game(2, "target", "b", "1-0", "d4", "d5")
+	if err := svc.handleBotFetch(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	coverage, err = svc.Store.BotCoverage(ctx, player.ID, "blitz")
+	if err != nil || !coverage.Complete || !coverage.FullHistory || coverage.FetchedGames != 2 || coverage.NewGames != 2 {
+		t.Fatalf("complete coverage: %+v %v", coverage, err)
+	}
+	if !f.calls[0].AllHistory || !f.calls[1].AllHistory {
+		t.Fatal("full history option lost")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET status='done' WHERE kind='ml.bot'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.handleBotFetch(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind='ml.bot'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("redelivery retrained completed fetch: %d", count)
+	}
+}

@@ -284,3 +284,23 @@ func claimJob(t *testing.T, r *Runner) *Job {
 	}
 	return job
 }
+
+func TestYieldRetainsJobWithoutConsumingRetry(t *testing.T) {
+	pool := testutil.DB(t)
+	ctx := context.Background()
+	_, err := Enqueue(ctx, pool, "slice", nil, Options{MaxAttempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{Pool: pool, Log: testutil.Logger(), ID: "test", Lease: time.Minute, Handlers: map[string]Handler{"slice": func(context.Context, Job) error { return ErrYield }}}
+	j := claimJob(t, r)
+	r.execute(ctx, j)
+	var status string
+	var attempts int
+	if err := pool.QueryRow(ctx, `SELECT status,attempts FROM jobs WHERE id=$1`, j.ID).Scan(&status, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	if status != "queued" || attempts != 0 {
+		t.Fatalf("yield: %s attempts=%d", status, attempts)
+	}
+}

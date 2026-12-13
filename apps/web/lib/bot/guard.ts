@@ -19,7 +19,8 @@ import type { Chess } from "chess.js";
  */
 
 export type Phase = "opening" | "middlegame" | "endgame";
-export const MISTAKE_DROP = 0.2;
+// The report uses -1..1 chances; candidate loss uses 0..1 score share.
+export const MISTAKE_DROP = 0.1;
 
 /** Same rule as the backend (chessx.PhaseOf). */
 export function phaseOf(game: Chess): Phase {

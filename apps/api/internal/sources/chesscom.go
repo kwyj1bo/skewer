@@ -153,9 +153,19 @@ func (c *ChessCom) FetchGames(ctx context.Context, username string, opt FetchOpt
 		return err
 	}
 	count := 0
+	resuming := opt.Cursor != ""
 	for i := len(arch.Archives) - 1; i >= 0; i-- {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if resuming {
+			if arch.Archives[i] == opt.Cursor {
+				resuming = false
+			}
+			continue
+		}
 		// Archive URLs end in /YYYY/MM; skip whole months older than Since.
-		if !opt.Since.IsZero() {
+		if !opt.AllHistory && !opt.Since.IsZero() {
 			if end, ok := archiveMonthEnd(arch.Archives[i]); ok && !end.After(opt.Since) {
 				return nil
 			}
@@ -168,8 +178,11 @@ func (c *ChessCom) FetchGames(ctx context.Context, username string, opt FetchOpt
 		}
 		// Each archive is oldest-first; emit newest first.
 		for j := len(month.Games) - 1; j >= 0; j-- {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			cg := month.Games[j]
-			if !opt.Since.IsZero() && !time.Unix(cg.EndTime, 0).After(opt.Since) {
+			if !opt.AllHistory && !opt.Since.IsZero() && !time.Unix(cg.EndTime, 0).After(opt.Since) {
 				continue
 			}
 			g, ok := cg.toGame()
@@ -183,10 +196,18 @@ func (c *ChessCom) FetchGames(ctx context.Context, username string, opt FetchOpt
 				return err
 			}
 			count++
-			if count >= opt.Max {
+			if !opt.AllHistory && count >= opt.Max {
 				return nil
 			}
 		}
+		if opt.Checkpoint != nil {
+			if err := opt.Checkpoint(arch.Archives[i]); err != nil {
+				return err
+			}
+		}
+	}
+	if resuming {
+		return fmt.Errorf("archive checkpoint no longer available")
 	}
 	return nil
 }

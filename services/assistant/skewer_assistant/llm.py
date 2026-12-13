@@ -38,29 +38,28 @@ class LLMUnavailable(Exception):
 
 
 class AnthropicLLM:
-    def __init__(self, model: str = "claude-opus-5-5", effort: str = "medium", max_tokens: int = 8000, timeout: float = 60.0):
+    def __init__(self, model: str = "claude-opus-5-5", effort: str = "medium", max_tokens: int = 8000, timeout: float = 60.0,
+                 *, api_key: str | None = None):
         import anthropic
 
         self._anthropic = anthropic
-        self.client = anthropic.Anthropic(timeout=timeout, max_retries=2)
+        options = {"api_key": api_key, "base_url": "https://api.anthropic.com", "open_telemetry": False} if api_key is not None else {}
+        self.client = anthropic.Anthropic(timeout=timeout, max_retries=2, **options)
         self.model, self.effort, self.max_tokens = model, effort, max_tokens
         self.name = model
+
+    def close(self) -> None:
+        self.client.close()
 
     def complete(self, system: str, messages: list[dict], tools: list[dict]) -> Reply:
         a = self._anthropic
         try:
-            r = self.client.beta.messages.create(
+            r = self.client.messages.create(
                 model=self.model,
                 max_tokens=self.max_tokens,
-                # Stable prefix (tools + system) first; top-level cache_control caches up to the last block.
                 system=system,
-                tools=[{**t, "strict": True} for t in tools],
+                tools=tools,
                 messages=messages,
-                cache_control={"type": "ephemeral"},
-                output_config={"effort": self.effort},
-                # On a safety decline the API re-runs the request on a fallback model inside the same call.
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
             )
         except a.RateLimitError as e:
             raise LLMUnavailable("rate limited by the model provider") from e
@@ -70,6 +69,9 @@ class AnthropicLLM:
             raise LLMUnavailable(f"model provider error {e.status_code}") from e
         except a.APIConnectionError as e:
             raise LLMUnavailable("cannot reach the model provider") from e
+        except Exception:  # noqa: BLE001 - Never expose provider exceptions containing secrets.
+            # Provider exception bodies may contain credentials or request data.
+            raise LLMUnavailable("model provider request failed") from None
         u = r.usage
         usage = {"input": u.input_tokens, "output": u.output_tokens,
                  "cacheRead": u.cache_read_input_tokens or 0, "cacheWrite": u.cache_creation_input_tokens or 0}
@@ -159,6 +161,15 @@ class FakeLLM:
                 data = b["content"]
             if b.get("is_error"):
                 parts.append(f"I could not get that: {data}")
+            elif isinstance(data, dict) and "before" in data and "after" in data:
+                before, after = data["before"]["lines"], data["after"]["lines"]
+                if not before or not after:
+                    parts.append("The engine did not return both evaluations, so I cannot judge the move.")
+                    continue
+                parts.append(f"The move was {data['played']}. The engine preferred {before[0]['move']} before the move. "
+                             f"The evaluation changed from {before[0]['score']} to {after[0]['score']} "
+                             f"(White's perspective, pawns or mate distance). "
+                             f"The engine's best reply is {after[0]['move']}.")
             elif isinstance(data, dict) and "lines" in data and data["lines"]:
                 ln = data["lines"][0]
                 parts.append(f"The engine's best move is {ln['move']} (score {ln['score']} from White's side).")

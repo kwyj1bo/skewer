@@ -1,0 +1,44 @@
+"use client";
+
+import { BrainCircuit, Check, LoaderCircle } from "lucide-react";
+import type { BotInfo } from "@/lib/types";
+import { botReadiness, personalModelReady } from "@/lib/opponent";
+
+export default function ModelStatus({ info, training, error, onTrain }: {
+  info: BotInfo | null; training: boolean; error: string; onTrain: () => void;
+}) {
+  const state = botReadiness(info);
+  const busy = training || info?.job?.status === "queued" || info?.job?.status === "running";
+  const personal = personalModelReady(info);
+  const test = info?.bot?.metrics?.test;
+  return (
+    <div className="flex flex-col gap-3" aria-live="polite">
+      <div className="flex items-center gap-2">
+        {busy ? <LoaderCircle size={16} className="animate-spin text-mint" /> : personal ? <Check size={16} className="text-mint" /> : <BrainCircuit size={16} className="text-muted" />}
+        <h3 className="text-sm font-semibold">{state.title}</h3>
+      </div>
+      <p className="text-xs leading-relaxed text-muted">{state.detail}</p>
+      {info?.coverage && <p className="text-xs text-soft">
+        {info.coverage.fetchedGames.toLocaleString()} public games imported · {info.coverage.fullHistory
+          ? info.coverage.complete ? "Full archive import complete" : "Full archive import in progress"
+          : "Recent-game import"}
+      </p>}
+      {info?.bot && <dl className="grid grid-cols-3 gap-3 border-y border-line py-3 text-xs">
+        <div><dt className="text-muted">Games learned</dt><dd className="mt-1 font-mono text-base text-fg">{info.bot.games.toLocaleString()}</dd></div>
+        <div><dt className="text-muted">Move examples</dt><dd className="mt-1 font-mono text-base text-fg">{info.bot.positions.toLocaleString()}</dd></div>
+        <div><dt className="text-muted">Validation match</dt><dd className="mt-1 font-mono text-base text-fg">{info.bot.metrics?.tuned ? `${Math.round(info.bot.metrics.tuned.top1 * 100)}%` : "—"}</dd></div>
+      </dl>}
+      {test && info?.bot && <p className="text-xs text-soft">
+        Independent test{test.deployed ? " (exported model)" : " (before export)"}: {Math.round((test.deployed ?? test.selected).top1 * 100)}% move match across {info.bot.metrics.test_positions?.toLocaleString()} moves in {info.bot.metrics.test_games} unseen games.
+      </p>}
+      {info?.bot?.metrics?.dataset_limited && <p className="text-xs text-warn">This model used a limited sample of the archive.</p>}
+      {info?.bot && info.bot.metrics?.historyScope !== "full_public" && <p className="text-xs text-warn">This model predates full-history training or used a recent sample.</p>}
+      {info?.job?.status === "dead" && <p className="text-xs text-loss">{info.job.error || "Training stopped. Please try again."}</p>}
+      {error && <p role="alert" className="text-sm text-loss">{error}</p>}
+      <button disabled={busy || !info} onClick={onTrain} className="secondary-action text-xs disabled:cursor-not-allowed disabled:opacity-50">
+        {busy ? (info?.job?.kind === "bot.fetch" ? "Importing public games…" : "Training in progress…") : personal ? "Retrain on full public history" : "Train on full public history"}
+      </button>
+      <p className="text-xs leading-relaxed text-muted">Public, finished standard games for this time control. Ineligible moves are excluded. Validation match measures move prediction, not playing strength.</p>
+    </div>
+  );
+}

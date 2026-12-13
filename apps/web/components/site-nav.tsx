@@ -9,12 +9,12 @@ export default function SiteNav() {
   const path = usePathname();
   return (
     <header className="site-header print:hidden">
-      <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center justify-between gap-x-6 gap-y-4 px-4 py-5 md:px-10">
+      <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3 md:px-10">
         <Link href="/" className="flex items-center gap-2.5" aria-label="Skewer home">
           <span className="brand-mark" aria-hidden>
             <Crosshair size={22} />
           </span>
-          <span className="text-2xl font-bold tracking-tight">
+          <span className="text-xl font-bold tracking-tight">
             skewer<span className="text-mint">.</span>
           </span>
         </Link>

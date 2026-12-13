@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Swords } from "lucide-react";
 import { api } from "@/lib/api";
-import { botReadiness, opponentColor, rehearsalPositions, START_POSITION, type PlayingColor } from "@/lib/opponent";
+import { personalModelReady, opponentColor, rehearsalPositions, START_POSITION, type PlayingColor } from "@/lib/opponent";
 import { rememberScout } from "@/lib/recent";
 import type { BotInfo, Report, Scout } from "@/lib/types";
+import BoardPreview from "./board-preview";
+import ModelStatus from "./model-status";
 import PlayBoard from "@/components/board/play-board";
 import { Segmented } from "@/components/ui/kit";
 
@@ -26,7 +28,8 @@ export default function SessionSetup({
   const [info, setInfo] = useState<BotInfo | null>(null);
   const [error, setError] = useState("");
   const [training, setTraining] = useState(false);
-  const readiness = botReadiness(info);
+  const [standIn, setStandIn] = useState(false);
+  const ready = personalModelReady(info);
   const theirs = opponentColor(yours);
   const positions = useMemo(() => rehearsalPositions(r, yours), [r, yours]);
   const opponent = useMemo(
@@ -36,8 +39,9 @@ export default function SessionSetup({
       color: theirs,
       timeClass: r.timeClass,
       scoutId: scout.id,
+      personalOnly: ready || !standIn,
     }),
-    [r.player.id, r.player.username, r.timeClass, theirs, scout.id],
+    [r.player.id, r.player.username, r.timeClass, theirs, scout.id, standIn, ready],
   );
 
   useEffect(() => {
@@ -59,7 +63,7 @@ export default function SessionSetup({
         setError("");
       } catch {
         if (!ctl.signal.aborted)
-          setError("Model status is unavailable. You can still try a rehearsal; any fallback is labelled.");
+          setError("Model status is unavailable. Retry before starting a personal-model game.");
       }
       if (!ctl.signal.aborted) timer = setTimeout(refresh, 5000);
     };
@@ -84,13 +88,13 @@ export default function SessionSetup({
   }
 
   return (
-    <main className="page-shell flex flex-col gap-7">
+    <main className="page-shell flex flex-col gap-4">
       <Link href="/play" className="inline-flex items-center gap-2 text-sm text-muted">
         <ArrowLeft size={15} /> Choose opponent
       </Link>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-2">
-          <p className="eyebrow">Opponent rehearsal · {r.timeClass}</p>
+          <p className="eyebrow">Preparation / {r.timeClass}</p>
           <h1 className="page-title">Play against {r.player.username}</h1>
           <p className="text-soft">
             {r.gamesAnalysed} games in this repertoire ·{" "}
@@ -116,76 +120,36 @@ export default function SessionSetup({
         </section>
       )}
       {!playing && (
-        <section className="grid gap-6 rounded-2xl border border-line bg-panel p-5 md:p-6 lg:grid-cols-[1fr_1fr]">
-          <div className="flex flex-col gap-4">
-            <h2 className="text-lg font-semibold">Set up your rehearsal</h2>
-
-            <Segmented
-              label="Your colour"
-              value={yours}
-              onChange={(v) => {
-                setYours(v);
-                setPosition(START_POSITION);
-              }}
-              options={[
-                { value: "white", label: "I have White" },
-                { value: "black", label: "I have Black" },
-              ]}
-            />
-            <label className="flex flex-col gap-2 text-sm">
-              Start from
-              <select className="field" value={position} onChange={(e) => setPosition(e.target.value)}>
-                <option value={START_POSITION}>The starting position</option>
-                {positions.map((p) => (
-                  <option key={p.id} value={p.fen}>
-                    After {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              onClick={() => {
-                setSession((s) => s + 1);
-                setPlaying(true);
-              }}
-              className="primary-action"
-            >
-              <Swords size={18} /> Play as {yours} <ArrowRight size={17} />
-            </button>
-          </div>
-          <div
-            className="flex flex-col gap-3 border-t border-line pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0"
-            aria-live="polite"
-          >
-            <p className="eyebrow">Opponent model</p>
-            <h2 className="text-lg font-semibold">{readiness.title}</h2>
-            <p className="text-sm leading-relaxed text-soft">{readiness.detail}</p>
-            {info?.bot?.personal && info.bot.metrics && (
-              <p className="text-sm text-muted">
-                Held-out move match: {Math.round(info.bot.metrics.tuned.top1 * 100)}%. This measures matching unseen
-                historical moves, not playing strength.
-              </p>
-            )}
-            {info && info.job?.status !== "queued" && info.job?.status !== "running" && (
-              <button
-                disabled={training}
-                onClick={train}
-                className="text-left text-sm font-semibold text-mint disabled:opacity-50"
-              >
-                {training
-                  ? "Starting training…"
-                  : info.bot?.personal
-                    ? "Refresh their personal model"
-                    : "Train their personal model"}
+        <div className="preparation-grid">
+          <BoardPreview opponent={r.player.username} orientation={yours} fen={position} />
+          <section className="flex min-w-0 flex-col bg-panel">
+            <div className="border-b border-line px-5 py-4">
+              <p className="eyebrow">Your practice session</p>
+              <h2 className="mt-1 text-lg font-semibold">Set up your rehearsal</h2>
+            </div>
+            <div className="flex flex-col gap-4 p-5">
+              <Segmented label="Your colour" value={yours} onChange={(v) => {
+                setYours(v); setPosition(START_POSITION);
+              }} options={[{ value: "white", label: "I have White" }, { value: "black", label: "I have Black" }]} />
+              <label className="flex flex-col gap-2 text-sm">Start from
+                <select className="field" value={position} onChange={(e) => setPosition(e.target.value)}>
+                  <option value={START_POSITION}>The starting position</option>
+                  {positions.map((p) => <option key={p.id} value={p.fen}>After {p.label}</option>)}
+                </select>
+              </label>
+              <button disabled={!ready && !standIn} onClick={() => { setSession((s) => s + 1); setPlaying(true); }} className="primary-action">
+                <Swords size={17} /> Play as {yours} <ArrowRight size={16} />
               </button>
-            )}
-            {error && (
-              <p role="alert" className="text-sm text-loss">
-                {error}
-              </p>
-            )}
-          </div>
-        </section>
+              {!ready && <label className="flex items-start gap-2 text-xs leading-relaxed text-muted">
+                <input type="checkbox" checked={standIn} onChange={(e) => setStandIn(e.target.checked)} className="mt-0.5 accent-mint" />
+                Practise with a general model or the current partial model while waiting. Full-history training is not ready.
+              </label>}
+            </div>
+            <div className="border-t border-line p-5">
+              <ModelStatus info={info} training={training} error={error} onTrain={train} />
+            </div>
+          </section>
+        </div>
       )}
       {playing && (
         <PlayBoard

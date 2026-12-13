@@ -9,6 +9,12 @@ const cands: Candidate[] = [
 ];
 
 describe("pickHumanMove", () => {
+  it("uses the report threshold after converting winning chances to score share", () => {
+    // Backend chances span -1..1; a .2 drop is a .1 drop in 0..1 score share.
+    const move: Candidate = { uci: "e2e4", san: "e4", p: 1, loss: 0.12 };
+    expect(pickHumanMove([move], 1, 1, () => 0).kind).toBe("mistake");
+    expect(pickHumanMove([{ ...move, loss: 0.099 }], 1, 1, () => 0).kind).toBe("sound");
+  });
   it("errs at the player's rate and otherwise plays a sound move", () => {
     let seed = 1;
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
