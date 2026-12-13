@@ -13,6 +13,7 @@ import sys
 import torch
 
 from .bot import handle_bot
+from .calibrate import handle_calibrate
 from .jobs import Runner
 from .patterns import handle_patterns
 
@@ -35,7 +36,7 @@ def main() -> None:
     torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "4")))
     dsn = os.environ.get("DATABASE_URL", "postgres://skewer:skewer@localhost:5432/skewer")
     models = os.environ.get("MODELS_DIR", "models")
-    handlers = {"ml.bot": handle_bot(dsn, models)}
+    handlers = {"ml.bot": handle_bot(dsn, models), "ml.calibrate": handle_calibrate(dsn)}
     themes = os.path.join(models, "themes-v1.pt")
     if os.path.exists(themes):
         handlers["ml.patterns"] = handle_patterns(dsn, themes)

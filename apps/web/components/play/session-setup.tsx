@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Swords } from "lucide-react";
 import { api } from "@/lib/api";
-import { personalModelReady, opponentColor, rehearsalPositions, START_POSITION, type PlayingColor } from "@/lib/opponent";
+import { modelCalibration, personalModelReady, opponentColor, rehearsalPositions, START_POSITION, type PlayingColor } from "@/lib/opponent";
 import { rememberScout } from "@/lib/recent";
 import type { BotInfo, Report, Scout } from "@/lib/types";
 import BoardPreview from "./board-preview";
@@ -25,13 +25,18 @@ export default function SessionSetup({
   const [position, setPosition] = useState(START_POSITION);
   const [session, setSession] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [sessionModel, setSessionModel] = useState<BotInfo | null>(null);
+  const [sessionPersonalOnly, setSessionPersonalOnly] = useState(true);
   const [info, setInfo] = useState<BotInfo | null>(null);
   const [error, setError] = useState("");
   const [training, setTraining] = useState(false);
   const [standIn, setStandIn] = useState(false);
-  const [practiceMode, setPracticeMode] = useState<"prepared" | "raw">("prepared");
+  const [practiceMode, setPracticeMode] = useState<"calibrated" | "prepared" | "raw">("calibrated");
   const [searchBudget, setSearchBudget] = useState(2400);
   const ready = personalModelReady(info);
+  const calibrated = modelCalibration(info);
+  const canStart = (ready || standIn) && (practiceMode !== "calibrated" || !!calibrated);
+  const requirePersonal = playing ? sessionPersonalOnly : ready || !standIn;
   const theirs = opponentColor(yours);
   const positions = useMemo(() => rehearsalPositions(r, yours), [r, yours]);
   const opponent = useMemo(
@@ -41,11 +46,12 @@ export default function SessionSetup({
       color: theirs,
       timeClass: r.timeClass,
       scoutId: scout.id,
-      personalOnly: ready || !standIn,
+      personalOnly: requirePersonal,
       practiceMode,
       searchBudgetMs: searchBudget,
+      modelSnapshot: sessionModel ?? undefined,
     }),
-    [r.player.id, r.player.username, r.timeClass, theirs, scout.id, standIn, ready, practiceMode, searchBudget],
+    [r.player.id, r.player.username, r.timeClass, theirs, scout.id, requirePersonal, practiceMode, searchBudget, sessionModel],
   );
 
   useEffect(() => {
@@ -59,12 +65,21 @@ export default function SessionSetup({
     });
     const ctl = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    const requested = new Set<number>();
     const refresh = async () => {
       try {
         const next = await api.bot(r.player.id, r.timeClass);
         if (ctl.signal.aborted) return;
         setInfo(next);
         setError("");
+        const c = next.bot?.metrics?.calibration;
+        const busy = ["queued", "running"].includes(next.calibrationJob?.status ?? "");
+        const insufficient = c?.version === 1 && c.modelSha256 === next.bot?.sha256 && c.status === "insufficient";
+        if (next.bot?.sha256 && !modelCalibration(next) && !insufficient && !busy
+          && next.calibrationJob?.status !== "dead" && !requested.has(next.bot.id)) {
+          requested.add(next.bot.id);
+          await api.calibrateBot(r.player.id, r.timeClass);
+        }
       } catch {
         if (!ctl.signal.aborted)
           setError("Model status is unavailable. Retry before starting a personal-model game.");
@@ -88,6 +103,16 @@ export default function SessionSetup({
       setError(e instanceof Error ? e.message : "Could not start training. Try again.");
     } finally {
       setTraining(false);
+    }
+  }
+
+  async function calibrate() {
+    setError("");
+    try {
+      await api.calibrateBot(r.player.id, r.timeClass);
+      setInfo(await api.bot(r.player.id, r.timeClass));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not start calibration.");
     }
   }
 
@@ -116,7 +141,7 @@ export default function SessionSetup({
       {playing && (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-3">
           <p className="text-sm text-soft">
-            You have {yours}. {r.player.username} has {theirs}. Engine hints start off. {practiceMode === "prepared" ? "Tactical checks on." : "Raw imitation, no tactical checks."}
+            You have {yours}. {r.player.username} has {theirs}. Engine hints start off. {practiceMode === "calibrated" ? "Opponent calibration on." : practiceMode === "prepared" ? "Tactical checks on." : "Raw imitation, no tactical checks."}
           </p>
           <button onClick={() => setPlaying(false)} className="text-sm font-semibold text-mint">
             Change setup
@@ -142,7 +167,8 @@ export default function SessionSetup({
                 </select>
               </label>
               <label className="flex flex-col gap-2 text-sm">Playing style
-                <select className="field" value={practiceMode} onChange={(e) => setPracticeMode(e.target.value as "prepared" | "raw")}>
+                <select className="field" value={practiceMode} onChange={(e) => setPracticeMode(e.target.value as typeof practiceMode)}>
+                  <option value="calibrated">Match opponent · calibrated</option>
                   <option value="prepared">Learned style + tactical checks</option>
                   <option value="raw">Raw imitation · experimental, no search</option>
                 </select>
@@ -154,19 +180,22 @@ export default function SessionSetup({
                   <option value={4000}>Thorough · 4 seconds</option>
                 </select>
               </label>}
-              <p className="text-xs leading-relaxed text-muted">{practiceMode === "prepared"
+              <p className="text-xs leading-relaxed text-muted">{practiceMode === "calibrated"
+                ? "Uses this player's measured move quality and learned preferences. Calibration runs automatically after training and uses a fixed search budget. It does not establish an Elo rating."
+                : practiceMode === "prepared"
                 ? "Your opponent's model supplies the style. Stockfish checks the choices and can correct tactical errors. Search can take longer when the engine is busy."
                 : "Pure move prediction can blunder or stalemate. It has no tactical search and does not establish playing strength."}</p>
-              <button disabled={!ready && !standIn} onClick={() => { setSession((s) => s + 1); setPlaying(true); }} className="primary-action">
+              {practiceMode === "calibrated" && !calibrated && <p className="text-xs text-warn">Waiting for opponent calibration. You can explicitly choose tactical checks or raw imitation while it completes.</p>}
+              <button disabled={!canStart} onClick={() => { setSessionModel(info); setSessionPersonalOnly(ready || !standIn); setSession((s) => s + 1); setPlaying(true); }} className="primary-action">
                 <Swords size={17} /> Play as {yours} <ArrowRight size={16} />
               </button>
               {!ready && <label className="flex items-start gap-2 text-xs leading-relaxed text-muted">
-                <input type="checkbox" checked={standIn} onChange={(e) => setStandIn(e.target.checked)} className="mt-0.5 accent-mint" />
+                <input type="checkbox" checked={standIn} onChange={(e) => { setStandIn(e.target.checked); if (e.target.checked && practiceMode === "calibrated") setPracticeMode("prepared"); }} className="mt-0.5 accent-mint" />
                 Practise with a general model or the current partial model while waiting. Full-history training is not ready.
               </label>}
             </div>
             <div className="border-t border-line p-5">
-              <ModelStatus info={info} training={training} error={error} onTrain={train} />
+              <ModelStatus info={info} training={training} error={error} onTrain={train} onCalibrate={calibrate} />
             </div>
           </section>
         </div>

@@ -8,7 +8,8 @@ Skewer supports preparation before an offline match. A personal model predicts a
 2. Skewer builds a quick report from the requested recent games.
 3. A background job imports the full public archive of finished standard games for that time control.
 4. The ML worker fine-tunes a pretrained chess network on eligible moves by that player.
-5. The practice screen enables personal play after full import and accepted personal training finish.
+5. A background calibration job compares the served model with held-out real choices and fits the player’s move quality.
+6. The default matched practice mode unlocks after calibration completes. Limited evidence is labeled.
 
 Import counts appear beside the board. A recent report and a full training archive have different coverage. The interface shows both.
 
@@ -42,7 +43,7 @@ Top-one move match means the model ranked the historical move first. It does not
 
 ## How a practice reply is chosen
 
-The default is **Learned style + tactical checks**. The personal network predicts preferred moves outside the report's historical book. Stockfish checks those preferences before the bot plays.
+**Learned style + tactical checks** remains an optional stricter mode. The default is now **Match opponent**, described below. The personal network predicts preferred moves outside the report's historical book. Stockfish checks those preferences before the bot plays.
 
 1. A rules check takes an available mate in one.
 2. An unrestricted Stockfish search finds three reference continuations.
@@ -58,6 +59,32 @@ Select **Quick**, **Balanced**, or **Thorough** for 1.2, 2.4, or 4 seconds of to
 **Raw imitation** remains an experimental option. It samples the book or neural predictions without tactical search and can blunder or stalemate. Neither mode establishes the player's Elo. Checked practice is a guided rehearsal: engine corrections change the raw model's move distribution. The reported move-match metrics measure the raw exported network, not the checked bot's playing strength.
 
 The analysis API accepts at most eight legal UCI `searchMoves`. Restricted searches use separate cache entries and cannot overwrite universal position evaluations. Board navigation preserves game history for repetition detection. Use **Export game PGN** to inspect or share the current practice line.
+
+## Automatic calibration for any opponent
+
+Calibration runs after every new model, for either platform and each time control. Existing models start calibration when their practice page opens. The job uses the exported ONNX bytes that the browser actually loads. It does not contain a special rule for any username.
+
+The neural network predicts style. Calibration adjusts how strongly engine quality influences those preferences. It fits a global weight and separate opening, middlegame, and endgame weights when each phase has enough validation evidence. It never inserts random mistakes to satisfy an aggregate error rate.
+
+The job selects up to 128 validation positions and 128 independent test positions. They come from separate games using the same partitions as model training. It balances color and phase, with at most one position per game and phase. Games stored after the model snapshot cannot enter. Known clocks below 20 seconds are excluded. Unknown clocks remain eligible, as in training.
+
+Stockfish evaluates the real historical move and the bot’s alternatives from each sampled position. Historical moves outside the candidate pool are evaluated separately and cannot change the bot’s pool. The fitted weight makes the bot’s expected evaluation loss approach the player’s observed loss. Only validation games choose the weights. Test games measure the remaining gap and expected exact move match.
+
+The independent report shows sample sizes, opponent and bot losses, their gap, and a 95 percent confidence interval from whole-game bootstrap samples. A broad interval or a remaining quality gap produces **limited fit**. Fewer than 24 positions or 12 games in either partition produces **insufficient data**. No completed measurement means no claim of calibration. A limited profile remains playable with its warning. Tactical checks and raw imitation require explicit selection while calibration is unavailable.
+
+Matched practice uses the same candidate rules and fixed search work as calibration: 60,000 nodes for three reference lines, then 180,000 nodes for up to eight neural preferences. Each search starts with a clean engine state, one thread, and 16 MiB of hash. Node limits specify actual work rather than a decorative wait. Interrupted searches fail instead of becoming calibration evidence. Search results and profiles include the engine version. A different engine requires recalibration.
+
+The bot retains automatic mates and avoids an immediate draw when it has a verified winning continuation. A game pins its model and calibration, so background training cannot switch opponents midway. These safeguards deliberately differ from raw historical imitation.
+
+This measures move quality in sampled historical positions. It does not certify an online rating, an offline rating, equal match strength, or exact future decisions. Stockfish’s own strength controls use a separate rating scale, so copying an account’s displayed rating into that setting would not establish a match. See the [official Stockfish explanation of strength limits](https://official-stockfish.github.io/docs/stockfish-wiki/Stockfish-FAQ.html). Personalized move prediction follows the transfer-learning approach described in [Learning Models of Individual Behavior in Chess](https://www.cs.toronto.edu/~ashton/pubs/maia-individual-kdd2022.pdf).
+
+Request an existing model’s calibration without importing or retraining:
+
+```http
+POST /api/players/{id}/bot/calibrate?timeClass=blitz
+```
+
+The durable `ml.calibrate` job stores its result under that model’s metrics. Queue deduplication and model checks make retries safe. Both the API and ML worker need the same Stockfish build. Their Docker images use Debian Bookworm packages for this reason.
 
 ## Import and model isolation
 
@@ -125,3 +152,23 @@ A local smoke test used the real M4rpheus INT8 model and the same TypeScript sel
 The endgame started at `8/8/6K1/8/3Q4/8/8/7k w - - 0 1`. The raw control is network self-play. These small checks test legal play and conversion. They do not measure Elo or fidelity to the real player. Search timing varies with cache state and other local work. A separate browser smoke test verified the real model, the 2.4-second budget, candidate-restricted searches, and a labeled learned reply without page errors.
 
 Automated regressions also cover forced mates, Black's evaluation perspective, repetition, engine failure and retry, cancellation, PGN export, root-move validation, and cache isolation.
+
+## Measured local calibration
+
+On December 13, 2026, the real exported M4rpheus Chess.com blitz model completed the automatic job using Stockfish 19. The job fit 128 validation positions from 114 games and tested 128 separate positions from 117 games. Both partitions contained 64 White and 64 Black positions.
+
+| Independent measurement | Result |
+|---|---:|
+| Opponent mean loss | 74.53 cp per move |
+| Bot expected mean loss | 59.00 cp per move |
+| Bot minus opponent gap | -15.53 cp |
+| 95% interval for the gap | -45.66 to 10.48 cp |
+| Expected exact historical move match | 43.84% |
+
+The predefined quality check accepted this profile. The point estimate still shows more precise bot play. The interval and sample size remain visible. This is not an Elo-equivalence result.
+
+The fitted global weight was 0.40183. Opening, middlegame, and endgame weights were 0.52613, 0.34721, and 0.51427. These values came from validation games. The test set did not select them.
+
+Eight direct Go API versus Python evaluator checks matched root moves, centipawn scores, and mate scores. They covered both colors, restricted candidates, and an endgame. Shared probability fixtures passed in Python and TypeScript. Two complete calibrated-versus-raw-network games ended in mate at 14 and 62 plies. A queen endgame converted in nine plies. These are smoke tests, not rating estimates.
+
+Backend race tests and vet, 98 ML tests with PostgreSQL and live Stockfish, 71 frontend unit tests, TypeScript, ESLint, production build, and 28 desktop/mobile browser checks passed. Two existing PyTorch exporter deprecation warnings remain. A Docker image build was not run.

@@ -11,6 +11,7 @@ import type { Phase } from "@/lib/bot/guard";
 import { choosePracticeMove } from "@/lib/bot/practice-policy";
 import { predict, sample, type Prediction } from "@/lib/bot/model";
 import type { BotInfo, BookMove, EngineLine } from "@/lib/types";
+import { modelCalibration } from "@/lib/opponent";
 
 export type Opponent = {
   playerId: number;
@@ -22,8 +23,9 @@ export type Opponent = {
   scoutId?: string;
   /** Require the personal network rather than a general stand-in. */
   personalOnly?: boolean;
-  practiceMode?: "prepared" | "raw";
+  practiceMode?: "calibrated" | "prepared" | "raw";
   searchBudgetMs?: number;
+  modelSnapshot?: BotInfo;
 };
 
 type Node = { fen: string; san?: string; uci?: string; by?: "you" | "book" | "bot" | "engine" };
@@ -65,7 +67,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   const [status, setStatus] = useState<string>("");
   const [thinking, setThinking] = useState(false);
   const [replyAttempt, setReplyAttempt] = useState(0);
-  const [botInfo, setBotInfo] = useState<BotInfo | null>(null);
+  const [botInfo, setBotInfo] = useState<BotInfo | null>(opponent?.modelSnapshot ?? null);
   const [band, setBand] = useState<(typeof BANDS)[number]>("1500");
   const [human, setHuman] = useState<{ fen: string; url: string; pred: Prediction } | null>(null);
   const [showHuman, setShowHuman] = useState(!startInPlayMode);
@@ -125,6 +127,10 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   // Bot / model info for the opponent; refreshes while training runs.
   useEffect(() => {
     if (!opponent) return;
+    if (opponent.modelSnapshot) {
+      setBotInfo(opponent.modelSnapshot);
+      return;
+    }
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     let started = false;
@@ -173,8 +179,11 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
       const stale = () => cancelled || fenNow.current !== fen;
       try {
         if (opponent.practiceMode !== "raw") {
+          const calibration = opponent.practiceMode === "calibrated" ? modelCalibration(botInfo) : undefined;
+          if (opponent.practiceMode === "calibrated" && !calibration) throw new Error("The opponent calibration is not ready.");
           let preferences = book.moves.map((m) => ({ uci: m.uci, p: m.count / Math.max(1, book.total) }));
-          const fromBook = preferences.length > 0;
+          // Calibration measured the exported network, so do not replace it with a report book.
+          const fromBook = !calibration && preferences.length > 0;
           if (!fromBook) {
             if (!modelUrl) throw new Error("The opponent model is not ready yet.");
             const prediction = await predict(modelUrl, game);
@@ -182,12 +191,13 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             preferences = prediction.moves.map((m) => ({ uci: uciOf(m.move), p: m.p }));
           }
           const choice = await choosePracticeMove(game, preferences, {
-            analyse: api.analyse, budgetMs: opponent.searchBudgetMs, temperature, signal: ctl.signal,
+            analyse: api.analyse, budgetMs: opponent.searchBudgetMs, temperature, signal: ctl.signal, calibration,
           });
           if (stale()) return;
           const by = choice.source === "engine" ? "engine" : fromBook && choice.source === "model" ? "book" : "bot";
           push(choice.uci, by);
           const source = choice.source === "rules" ? "Rules check: mate in one"
+            : calibration ? choice.source === "engine" ? "Calibrated engine alternative" : "Calibrated opponent choice"
             : choice.source === "engine" ? "Stockfish correction"
             : fromBook ? "Historical style + Stockfish check" : "Learned style + Stockfish check";
           setStatus(`${source}: ${choice.san}.${choice.depth ? ` Search depth ${choice.depth}.` : ""} This is a guided rehearsal, not an exact copy of ${opponent.username}.`);

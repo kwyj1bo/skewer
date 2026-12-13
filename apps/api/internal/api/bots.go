@@ -66,10 +66,13 @@ func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out := map[string]any{"baseModel": BaseModelFor(p.Platform, p.Ratings, r.URL.Query().Get("timeClass"))}
+	out := map[string]any{"baseModel": BaseModelFor(p.Platform, p.Ratings, r.URL.Query().Get("timeClass")), "engineVersion": s.engines.Version()}
 	if b, err := s.store.LatestBot(r.Context(), p.ID, r.URL.Query().Get("timeClass")); err == nil {
 		out["bot"] = b
 		out["modelUrl"] = fmt.Sprintf("/api/bots/%d.onnx", b.ID)
+		if j, err := s.store.LatestCalibrationJob(r.Context(), b.ID); err == nil {
+			out["calibrationJob"] = j
+		}
 	}
 	coverage, coverageErr := s.store.BotCoverage(r.Context(), p.ID, r.URL.Query().Get("timeClass"))
 	if coverageErr == nil {

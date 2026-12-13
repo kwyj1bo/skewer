@@ -20,6 +20,20 @@ export function personalModelReady(info: BotInfo | null): boolean {
     && model.metrics.coverage?.complete && !model.metrics.dataset_limited);
 }
 
+/** Calibration belongs to one exported model and engine configuration. */
+export function modelCalibration(info: BotInfo | null) {
+  const c = info?.bot?.metrics?.calibration;
+  if (!c || c.version !== 1 || c.policyVersion !== "quality-v1" || !info?.bot?.sha256 || c.modelSha256 !== info.bot.sha256
+    || c.modelId !== info.bot.id || c.playerId !== info.bot.playerId || c.timeClass !== info.bot.timeClass
+    || !["ready", "limited"].includes(c.status) || !c.parameters || !Number.isFinite(c.parameters.penalty)
+    || c.parameters.penalty < 0 || c.parameters.penalty > 64 || !c.engine || c.engine.rootNodes !== 60000
+    || c.engine.candidateNodes !== 180000 || c.engine.threads !== 1 || c.engine.hashMb !== 16
+    || !c.test || c.test.positions < 24 || c.test.games < 12
+    || Object.values(c.phases ?? {}).some((p) => !Number.isFinite(p?.penalty) || p.penalty < 0 || p.penalty > 64)
+    || (info.engineVersion && info.engineVersion !== c.engine.name)) return undefined;
+  return c;
+}
+
 export function botReadiness(info: BotInfo | null) {
   if (!info)
     return { title: "Checking the opponent model", detail: "Checking training scope and model availability." };

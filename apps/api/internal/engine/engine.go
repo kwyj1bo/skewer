@@ -26,6 +26,7 @@ type Limits struct {
 	MoveTimeMS  int
 	MultiPV     int
 	SearchMoves []string // Legal UCI root moves; empty searches all legal moves.
+	Nodes       int      // Fixed-node calibration searches start from a fresh engine state.
 }
 
 // Line is one principal variation, scored from White's point of view.
@@ -151,16 +152,32 @@ func (p *process) analyse(ctx context.Context, fen string, lim Limits) ([]Line, 
 	if len(searchMoves) > 0 && mpv > len(searchMoves) {
 		mpv = len(searchMoves)
 	}
+	if lim.Nodes < 0 || lim.Nodes > 300000 {
+		return nil, errors.New("nodes must be between 0 and 300000")
+	}
+	if lim.Nodes > 0 {
+		// Match the calibration worker, independent of previous searches.
+		p.send("setoption name Hash value 16")
+		p.send("ucinewgame")
+		p.send("isready")
+		if err := p.waitFor(ctx, "readyok"); err != nil {
+			return nil, err
+		}
+		defer p.send(fmt.Sprintf("setoption name Hash value %d", p.hashMB))
+	}
 	p.send(fmt.Sprintf("setoption name MultiPV value %d", mpv))
 	p.send("position fen " + chessx.FullFEN(chessx.NormalizeFEN(fen)))
 	goCmd := "go"
 	if lim.Depth > 0 {
 		goCmd += " depth " + strconv.Itoa(lim.Depth)
 	}
-	if lim.MoveTimeMS > 0 {
+	if lim.MoveTimeMS > 0 && lim.Nodes == 0 {
 		goCmd += " movetime " + strconv.Itoa(lim.MoveTimeMS)
 	}
-	if lim.Depth == 0 && lim.MoveTimeMS == 0 {
+	if lim.Nodes > 0 {
+		goCmd += " nodes " + strconv.Itoa(lim.Nodes)
+	}
+	if lim.Depth == 0 && lim.MoveTimeMS == 0 && lim.Nodes == 0 {
 		goCmd += " depth 12"
 	}
 	if len(searchMoves) > 0 {
@@ -174,6 +191,9 @@ func (p *process) analyse(ctx context.Context, fen string, lim Limits) ([]Line, 
 		select {
 		case l := <-p.lines:
 			if strings.HasPrefix(l, "bestmove") {
+				if lim.Nodes > 0 && stopped {
+					return nil, errors.New("calibration search interrupted before completion")
+				}
 				out := collect(best, mpv)
 				if len(out) == 0 {
 					// No info lines (e.g. mate or stalemate on the board).

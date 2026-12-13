@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "policyVersion": "quality-v1",
+  "scoreView": "mover",
+  "cases": [
+    {"name":"temperature-only","candidates":[{"p":0.8,"cp":25},{"p":0.2,"cp":25}],"temperature":2,"penalty":0,"expected":[0.6666666666666666,0.3333333333333333]},
+    {"name":"one-pawn-loss","candidates":[{"p":0.5,"cp":50},{"p":0.5,"cp":-50}],"temperature":1,"penalty":1,"expected":[0.7310585786300049,0.2689414213699951]},
+    {"name":"legal-floor","candidates":[{"p":0,"cp":0},{"p":1e-30,"cp":0},{"p":1e-12,"cp":0}],"temperature":0.5,"penalty":64,"expected":[0.3333333333333333,0.3333333333333333,0.3333333333333333]},
+    {"name":"clamp-before-loss","candidates":[{"p":0.5,"cp":3000},{"p":0.5,"cp":1200},{"p":0.5,"cp":0},{"p":0.5,"cp":-3000}],"temperature":1,"penalty":0.25,"expected":[0.4620709099893782,0.4620709099893782,0.03792909001062178,0.03792909001062178]},
+    {"name":"black-mover-negative-scores","candidates":[{"p":0.5,"cp":-50},{"p":0.5,"cp":-150}],"temperature":1,"penalty":1,"expected":[0.7310585786300049,0.2689414213699951]}
+  ]
+}

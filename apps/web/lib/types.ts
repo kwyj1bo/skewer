@@ -128,10 +128,24 @@ export type BookMove = { uci: string; san: string; count: number; score: number;
 
 export type EngineLine = { move: string; san: string; cp: number; mate?: number; pv: string[]; pvSan: string[] | null; depth: number };
 
+export type QualityCalibration = {
+  version: number; policyVersion: string; modelSha256: string;
+  modelId?: number; playerId?: number; timeClass?: string;
+  status: "queued" | "running" | "ready" | "limited" | "insufficient";
+  engine?: { name: string; rootNodes: number; candidateNodes: number; threads: number; hashMb: number };
+  parameters?: { penalty: number };
+  phases?: Partial<Record<"opening" | "middlegame" | "endgame", { penalty: number }>>;
+  validation?: { positions: number; games: number; humanMeanLossCp: number; botMeanLossCp: number };
+  test?: { positions: number; games: number; humanMeanLossCp: number; botMeanLossCp: number; gapCp: number; meanLossCi95: [number, number]; moveMatch: number };
+  reason?: string; completedAt?: string;
+  progress?: { completed: number; total: number; partition?: string };
+};
+
 export type BotMetrics = {
   base_model: string; personal: boolean; games: number; train_positions: number; val_positions: number;
   base: { top1: number; top3: number; nll: number }; tuned: { top1: number; top3: number; nll: number };
   temperature: number;
+  calibration?: QualityCalibration;
   timeClass?: string;
   historyScope?: "full_public" | "recent";
   coverage?: { complete: boolean; fetchedGames: number; newGames: number };
@@ -142,9 +156,11 @@ export type BotMetrics = {
 
 export type BotInfo = {
   baseModel: string;
+  engineVersion?: string;
   modelUrl?: string;
   coverage?: { timeClass: string; fullHistory: boolean; complete: boolean; fetchedGames: number; newGames: number };
-  bot?: { id: number; baseModel: string; personal: boolean; games: number; positions: number; temperature: number; metrics: BotMetrics; createdAt: string };
+  bot?: { id: number; playerId?: number; timeClass?: string; sha256?: string; baseModel: string; personal: boolean; games: number; positions: number; temperature: number; metrics: BotMetrics; createdAt: string };
+  calibrationJob?: { kind: "ml.calibrate"; status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };
   job?: { fullHistory?: boolean; kind?: "bot.fetch" | "ml.bot"; status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };
   /** Share of the player's moves that were mistakes or blunders, per game phase (from their latest scout). */
   errorRates?: Partial<Record<"opening" | "middlegame" | "endgame", number>>;

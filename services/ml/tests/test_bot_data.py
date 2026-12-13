@@ -85,3 +85,38 @@ def test_worker_persists_scope_coverage_and_is_idempotent(dsn, player, monkeypat
     assert metrics["historyScope"] == "full_public"
     assert metrics["coverage"] == {"complete": True, "fetchedGames": 4, "newGames": 3}
     json.dumps(metrics)
+
+
+def test_new_model_auto_enqueues_calibration_once_and_rolls_back_on_queue_error(dsn, player, monkeypatch):
+    from skewer_ml import bot
+
+    monkeypatch.setattr(bot, "load_model", lambda _: None)
+
+    def build(data, base, name, output):
+        path = output + "/bot.onnx"
+        with open(path, "wb") as stream:
+            stream.write(b"test-model")
+        return path, {"personal": True, "temperature": 1.0, "base": {"top1": 0.1}, "tuned": {"top1": 0.2}}
+
+    monkeypatch.setattr(bot, "build_bot", build)
+    execute = bot.handle_bot(dsn, "unused")
+    job = Job(67, "ml.bot", {"playerId": player, "timeClass": "rapid"}, 1, 3)
+    execute(job)
+    execute(job)
+    with psycopg.connect(dsn) as conn:
+        models = conn.execute("SELECT id,sha256,metrics->'calibration' FROM bot_models").fetchall()
+        queued = conn.execute("SELECT kind,payload,dedupe_key FROM jobs").fetchall()
+    assert len(models) == 1
+    model_id, sha, calibration = models[0]
+    assert calibration["modelSha256"] == sha and calibration["status"] == "queued"
+    assert queued == [("ml.calibrate", {"playerId": player, "modelId": model_id, "timeClass": "rapid"},
+                       f"ml.calibrate:{model_id}:v1")]
+
+    def fail(*args):
+        raise RuntimeError("queue insert failed")
+
+    monkeypatch.setattr(bot, "enqueue_calibration", fail)
+    with pytest.raises(RuntimeError, match="queue insert failed"):
+        execute(Job(68, "ml.bot", job.payload, 1, 3))
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM bot_models").fetchone()[0] == 1

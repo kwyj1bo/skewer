@@ -3,9 +3,10 @@
 import { BrainCircuit, Check, LoaderCircle } from "lucide-react";
 import type { BotInfo } from "@/lib/types";
 import { botReadiness, personalModelReady } from "@/lib/opponent";
+import CalibrationStatus from "./calibration-status";
 
-export default function ModelStatus({ info, training, error, onTrain }: {
-  info: BotInfo | null; training: boolean; error: string; onTrain: () => void;
+export default function ModelStatus({ info, training, error, onTrain, onCalibrate }: {
+  info: BotInfo | null; training: boolean; error: string; onTrain: () => void; onCalibrate: () => void;
 }) {
   const state = botReadiness(info);
   const busy = training || info?.job?.status === "queued" || info?.job?.status === "running";
@@ -23,14 +24,19 @@ export default function ModelStatus({ info, training, error, onTrain }: {
           ? info.coverage.complete ? "Full archive import complete" : "Full archive import in progress"
           : "Recent-game import"}
       </p>}
-      {info?.bot && <dl className="grid grid-cols-3 gap-3 border-y border-line py-3 text-xs">
+      {info?.bot && <CalibrationStatus info={info} onCalibrate={onCalibrate} />}
+      {info?.bot && <details className="text-xs">
+        <summary className="cursor-pointer font-semibold text-soft">Neural model details</summary>
+        <dl className="grid grid-cols-3 gap-3 border-y border-line py-3 text-xs">
         <div><dt className="text-muted">Games learned</dt><dd className="mt-1 font-mono text-base text-fg">{info.bot.games.toLocaleString()}</dd></div>
         <div><dt className="text-muted">Move examples</dt><dd className="mt-1 font-mono text-base text-fg">{info.bot.positions.toLocaleString()}</dd></div>
         <div><dt className="text-muted">Validation match</dt><dd className="mt-1 font-mono text-base text-fg">{info.bot.metrics?.tuned ? `${Math.round(info.bot.metrics.tuned.top1 * 100)}%` : "—"}</dd></div>
-      </dl>}
+        </dl>
       {test && info?.bot && <p className="text-xs text-soft">
         Independent test{test.deployed ? " (exported model)" : " (before export)"}: {Math.round((test.deployed ?? test.selected).top1 * 100)}% move match across {info.bot.metrics.test_positions?.toLocaleString()} moves in {info.bot.metrics.test_games} unseen games.
       </p>}
+        <p className="pt-2 leading-relaxed text-muted">Validation match measures move prediction, not playing strength.</p>
+      </details>}
       {info?.bot?.metrics?.dataset_limited && <p className="text-xs text-warn">This model used a limited sample of the archive.</p>}
       {info?.bot && info.bot.metrics?.historyScope !== "full_public" && <p className="text-xs text-warn">This model predates full-history training or used a recent sample.</p>}
       {info?.job?.status === "dead" && <p className="text-xs text-loss">{info.job.error || "Training stopped. Please try again."}</p>}
@@ -38,7 +44,7 @@ export default function ModelStatus({ info, training, error, onTrain }: {
       <button disabled={busy || !info} onClick={onTrain} className="secondary-action text-xs disabled:cursor-not-allowed disabled:opacity-50">
         {busy ? (info?.job?.kind === "bot.fetch" ? "Importing public games…" : "Training in progress…") : personal ? "Retrain on full public history" : "Train on full public history"}
       </button>
-      <p className="text-xs leading-relaxed text-muted">Public, finished standard games for this time control. Ineligible moves are excluded. Validation match measures move prediction, not playing strength.</p>
+      <p className="text-xs leading-relaxed text-muted">Public, finished standard games for this time control. Ineligible moves are excluded.</p>
     </div>
   );
 }

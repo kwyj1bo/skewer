@@ -75,6 +75,17 @@ func (s *Store) LatestBotJob(ctx context.Context, playerID int64, timeClass ...s
 	return j, err
 }
 
+func (s *Store) LatestCalibrationJob(ctx context.Context, modelID int64) (BotJob, error) {
+	var j BotJob
+	err := s.Pool.QueryRow(ctx, `SELECT kind,status,last_error,updated_at FROM jobs
+		WHERE kind='ml.calibrate' AND payload->>'modelId'=($1::bigint)::text ORDER BY id DESC LIMIT 1`, modelID).
+		Scan(&j.Kind, &j.Status, &j.Error, &j.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return j, ErrNotFound
+	}
+	return j, err
+}
+
 // PhaseErrorRates returns, per game phase, the share of the player's moves
 // that were mistakes or blunders, from their newest finished scout of that
 // exact time class. Empty scope means an all-class report, with no fallback.

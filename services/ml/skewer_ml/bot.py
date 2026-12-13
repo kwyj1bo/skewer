@@ -31,6 +31,8 @@ import torch.nn.functional as F
 
 from .bot_data import MIN_POSITIONS, PlayerData, load_player, split_train_val_test
 from .bot_evaluate import evaluate_onnx, evaluate_positions
+from .calibrate import enqueue_calibration
+from .calibration_fit import queued_calibration
 from .data import Positions
 from .encoding import planes_from_arrays
 from .export import to_int8
@@ -207,12 +209,15 @@ def handle_bot(dsn: str, models_dir: str) -> callable:
                 with open(path, "rb") as f:
                     blob = f.read()
             sha = hashlib.sha256(blob).hexdigest()
-            conn.execute(
+            metrics["calibration"] = queued_calibration(sha)
+            inserted = conn.execute(
                 """INSERT INTO bot_models (player_id, base_model, personal, games, positions, temperature, onnx, sha256, metrics, time_class, training_job_id)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (training_job_id) DO NOTHING""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (training_job_id) DO NOTHING RETURNING id""",
                 (player_id, base_name, metrics["personal"], data.games, len(data.pos), metrics["temperature"], blob, sha,
                  json.dumps(metrics), time_class, job.id),
-            )
+            ).fetchone()
+            if inserted is not None:
+                enqueue_calibration(conn, player_id, inserted[0], time_class)
             conn.commit()
             log.info("bot ready for %s: personal=%s top1 base %.3f -> tuned %.3f, T=%.2f", username, metrics["personal"],
                      metrics["base"]["top1"], metrics["tuned"]["top1"], metrics["temperature"])

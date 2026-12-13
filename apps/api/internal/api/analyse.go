@@ -18,6 +18,7 @@ type analyseReq struct {
 	MultiPV     int      `json:"multiPv"`
 	MoveTimeMS  int      `json:"moveTimeMs"`
 	SearchMoves []string `json:"searchMoves"`
+	Nodes       int      `json:"nodes"`
 }
 
 // AnalysisLine is one engine line with SAN for display.
@@ -65,15 +66,19 @@ func (s *Server) handleAnalyse(w http.ResponseWriter, r *http.Request) {
 	if req.MoveTimeMS > 3000 {
 		req.MoveTimeMS = 3000
 	}
+	if req.Nodes < 0 || req.Nodes > 300000 {
+		writeError(w, http.StatusBadRequest, "nodes must be between 0 and 300000")
+		return
+	}
 	if len(pos.ValidMoves()) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{"lines": []AnalysisLine{}, "gameOver": pos.Status().String()})
 		return
 	}
 	norm := chessx.NormalizeFEN(pos.String())
-	key := fmt.Sprintf("%s|%d|%d|%s", norm, req.MultiPV, req.MoveTimeMS, strings.Join(req.SearchMoves, ","))
+	key := fmt.Sprintf("%s|%d|%d|%s|%d|%s", norm, req.MultiPV, req.MoveTimeMS, strings.Join(req.SearchMoves, ","), req.Nodes, s.engines.Version())
 	if lines, ok := s.analysisCache.Get(key); ok {
 		metrics.EvalCache.WithLabelValues("memory", "hit").Inc()
-		writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "cached": true})
+		writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "cached": true, "engineVersion": s.engines.Version()})
 		return
 	}
 	metrics.EvalCache.WithLabelValues("memory", "miss").Inc()
@@ -82,7 +87,7 @@ func (s *Server) handleAnalyse(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(req.MoveTimeMS)*time.Millisecond+5*time.Second)
 		defer cancel()
 		lines, err := s.engines.Analyse(ctx, norm, engine.Limits{
-			MoveTimeMS: req.MoveTimeMS, MultiPV: req.MultiPV, SearchMoves: req.SearchMoves,
+			MoveTimeMS: req.MoveTimeMS, MultiPV: req.MultiPV, SearchMoves: req.SearchMoves, Nodes: req.Nodes,
 		})
 		if err != nil {
 			return nil, err
@@ -113,5 +118,5 @@ func (s *Server) handleAnalyse(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "The engine is busy. Try again.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"lines": v})
+	writeJSON(w, http.StatusOK, map[string]any{"lines": v, "engineVersion": s.engines.Version()})
 }
