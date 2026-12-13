@@ -21,15 +21,15 @@ jobs:
           --health-cmd "pg_isready -U skewer" --health-interval 3s --health-retries 20
     defaults:
       run:
-        working-directory: backend
+        working-directory: apps/api
     env:
       TEST_DATABASE_URL: postgres://skewer:skewer@localhost:5432/skewer?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
       - name: Install Stockfish
         timeout-minutes: 5
         run: |
@@ -51,14 +51,14 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: frontend
+        working-directory: apps/web
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npx eslint app components lib
@@ -82,13 +82,13 @@ jobs:
       TEST_DATABASE_URL: postgres://skewer:skewer@localhost:5432/skewer
     defaults:
       run:
-        working-directory: ml
+        working-directory: services/ml
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-          cache-dependency-glob: ml/uv.lock
+          cache-dependency-glob: services/ml/uv.lock
       - run: uv sync --frozen
       - run: uv run --group dev ruff check skewer_ml tests
       - run: uv run --group dev pytest -q
@@ -110,13 +110,13 @@ jobs:
       TEST_DATABASE_URL: postgres://skewer:skewer@localhost:5432/skewer
     defaults:
       run:
-        working-directory: assistant
+        working-directory: services/assistant
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-          cache-dependency-glob: assistant/uv.lock
+          cache-dependency-glob: services/assistant/uv.lock
       - run: uv sync --frozen
       - run: uv run --group dev ruff check skewer_assistant tests
       - run: uv run --group dev pytest -q

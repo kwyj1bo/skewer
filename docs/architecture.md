@@ -22,17 +22,17 @@ flowchart TB
     AS --> LLM[Claude API<br/>or a fake model in tests]
 
     subgraph Offline
-        D[Lichess game and puzzle dumps] --> ETL[ETL to Parquet] --> T[Training, PyTorch MPS] --> REG[ml/models + registry.json<br/>int8 ONNX in frontend/public/models]
+        D[Lichess game and puzzle dumps] --> ETL[ETL to Parquet] --> T[Training, PyTorch MPS] --> REG[services/ml/models + registry.json<br/>int8 ONNX in frontend/public/models]
     end
 ```
 
 | Part | Language | Job |
 |---|---|---|
-| `backend/cmd/api` | Go | HTTP API, Lichess OAuth (PKCE), SSE, rate limits, interactive engine analysis |
-| `backend/cmd/worker` | Go | Runs `scout.*` and `watch.*` jobs, the daily watchlist scheduler, the batch engine pool |
-| `ml/` worker | Python | Runs `ml.bot` and `ml.patterns` jobs (`bot.fetch` runs in the Go worker first) |
-| `assistant/` | Python | Chat assistant, opening retrieval, text-to-SQL, match prep, MCP server |
-| `frontend/` | TypeScript | Scout form, live report, practice board, bots and the human view in the browser |
+| `apps/api/cmd/api` | Go | HTTP API, Lichess OAuth (PKCE), SSE, rate limits, interactive engine analysis |
+| `apps/api/cmd/worker` | Go | Runs `scout.*` and `watch.*` jobs, the daily watchlist scheduler, the batch engine pool |
+| `services/ml/` worker | Python | Runs `ml.bot` and `ml.patterns` jobs (`bot.fetch` runs in the Go worker first) |
+| `services/assistant/` | Python | Chat assistant, opening retrieval, text-to-SQL, match prep, MCP server |
+| `apps/web/` | TypeScript | Scout form, live report, practice board, bots and the human view in the browser |
 
 There is no message broker. The queue is a Postgres table, and live updates go through `LISTEN/NOTIFY`.
 
@@ -78,7 +78,7 @@ Each step reports progress with `pg_notify`. The API listens and sends Server-Se
 | `assistant_threads`, `prep_docs` | Assistant history (append-only) and match-prep documents |
 | `watchlist`, `notifications`, `scheduler_runs` | Followed players, what-changed notes, one scheduler run per day |
 
-Migrations are plain SQL files in `backend/internal/db/migrations`, applied in order at start-up.
+Migrations are plain SQL files in `apps/api/internal/db/migrations`, applied in order at start-up.
 
 ## The queue
 

@@ -16,7 +16,7 @@ services:
       retries: 20
 
   api:
-    build: ./backend
+    build: ./apps/api
     command: ["api"]
     environment: &goenv
       DATABASE_URL: postgres://skewer:skewer@db:5432/skewer?sslmode=disable
@@ -31,7 +31,7 @@ services:
       test: ["CMD-SHELL", "exit 0"]
 
   worker:
-    build: ./backend
+    build: ./apps/api
     command: ["worker"]
     environment:
       <<: *goenv
@@ -41,14 +41,14 @@ services:
       db: { condition: service_healthy }
 
   ml-worker:
-    build: ./ml
+    build: ./services/ml
     environment:
       DATABASE_URL: postgres://skewer:skewer@db:5432/skewer
     depends_on:
       db: { condition: service_healthy }
 
   assistant:
-    build: ./assistant
+    build: ./services/assistant
     ports: ["127.0.0.1:8090:8090"]
     environment:
       DATABASE_URL: postgres://skewer:skewer@db:5432/skewer
@@ -56,7 +56,7 @@ services:
       # Set ANTHROPIC_API_KEY in your shell to use Claude; without it a deterministic fake model answers.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
-      - ./frontend/public/models:/models:ro
+      - ./apps/web/public/models:/models:ro
     depends_on:
       db: { condition: service_healthy }
       api: { condition: service_started }
