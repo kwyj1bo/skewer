@@ -1,6 +1,6 @@
 # Personalized human policy research progress
 
-**Study complete.** The final evaluation ran once on 150 games and 5,570 moves. All 233 ML tests and the application checks passed. Publication to GitHub `main` is authorized and handled by this continuation. Future runs must verify the remote commit and CI, then stop. Do not train more candidates or repeat this final study.
+**Study complete and pushed to GitHub `main`.** The final evaluation ran once on 150 games and 5,570 moves. All 233 ML tests and the application checks passed. The implementation and results were published at `547a8ed`. Future runs must verify the remote commit and CI, then stop. Do not train more candidates or repeat this final study.
 
 ## Starting state
 
@@ -97,4 +97,4 @@ From the repository root, use `uv run --directory services/ml ...`.
 - These gains combine foundation size and historical mixing. Three winners retain generic 79M weights plus history. Tuning, novel-position prediction, calibration, and sampled quality do not improve uniformly. See the final research report for ablations and limitations.
 - Independent final audit verified all five cohorts, the protocol/source/receipt hashes, all 87 candidate artifacts, three foundations, and five ResNet references. Nothing changed after freeze.
 - Final figures were rendered and visually inspected. Display spacing was adjusted to keep legends clear of data. No measurements changed.
-- This continuation commits the final report/results, pushes to `main`, and checks GitHub CI. Resume only to verify publication if interrupted. Never delete `final-consumed.json`, change frozen candidates, or rerun evaluation to choose new models.
+- Published implementation and results to `main` at `547a8ed`. [GitHub CI](https://github.com/kwyj1bo/skewer/actions/runs/49625035689) verifies that revision. This documentation update records the publication handoff. Resume only to verify remote publication and CI if interrupted. Never delete `final-consumed.json`, change frozen candidates, or rerun evaluation to choose new models.

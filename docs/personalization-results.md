@@ -498,7 +498,7 @@ The larger-browser JSON records that harness and its limitations, not a permanen
 The first ML run targeted a nonexistent database and produced 35 setup errors.
 The corrected run used isolated databases and passed. The missing optional plot dependency was also corrected as described above.
 The larger-model browser transport failures were harness errors. Their corrected runs passed as recorded in the browser section.
-No local verification failures remain. GitHub CI status will be recorded after the push.
+No local verification failures remain. [GitHub CI for the published implementation](https://github.com/kwyj1bo/skewer/actions/runs/49625035689) checks commit `547a8ed` on `main`.
 
 ## Licensing and deployment
 
