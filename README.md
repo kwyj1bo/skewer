@@ -29,7 +29,7 @@ A scout produces one report with six views. Each view has its own URL, so you ca
 
 Skewer also has:
 
-- **Train, then play a specific opponent.** Enter a username and select your color. Skewer imports their full public standard-game history for the selected time control, then fine-tunes a neural network on their eligible moves. Training uses separate games for validation and independent testing. The board waits for an accepted full-history personal model. A general or partial model requires explicit selection. Every model then calibrates against held-out games for that player and time control. Default practice uses the measured quality profile and shows independent test gaps and uncertainty. Limited or insufficient data is labeled. A stricter tactical-check mode is also available. Raw imitation is an explicit experimental option. A failed model pauses play. These models approximate choices, not a person's exact decisions. See [the training and coach specification](docs/opponent-training.md).
+- **Train, then play a specific opponent.** Choose Maia-3 or the existing ResNet baseline and a time control. The importer retrieves public standard-game history. Maia training replays history, removes duplicate games, and uses chronological training, validation, and test partitions. The practice screen shows import progress, training status, and measured test results. Human simulation samples the learned legal policy without opening overrides or Stockfish corrections. Generic and partial models require an explicit selection. Failures pause play. These models approximate choices, not exact decisions. Maia serving requires operator configuration and a review of the unresolved weight license. See [setup and architecture](docs/maia3.md), [measured comparisons](docs/maia3-results.md), and the [legacy guided-practice reference](docs/opponent-training.md).
 
 - **Opponent desk.** Open `/opponents` to search up to 50 recent reports stored in this browser. Each report has Prepare and Play actions.
 
@@ -80,7 +80,7 @@ Model numbers (human-move networks, int8 export, opening retrieval) are in [docs
 ```
 apps/web/            Next.js 16, React 19, Tailwind 4, react-chessboard, chess.js, onnxruntime-web
 apps/api/            Go 1.26: API and worker, Postgres job queue, Stockfish pools, Lichess and Chess.com clients
-services/ml/         Python + PyTorch: human-move networks, opponent bots, tactic-theme model, ML worker
+services/ml/         Python + PyTorch: Maia-3 and ResNet opponent policies, tactic-theme model, ML worker
 services/assistant/  Python + FastAPI: tool-using assistant, opening retrieval, guarded SQL, MCP server
 docs/                architecture, decisions, measured results
 ```
@@ -170,4 +170,4 @@ Browser tests cover both platforms, player selection, color selection, hidden hi
 - Games: Lichess API and database (CC0), Chess.com public API.
 - Opening names: [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0). Opening text: Wikibooks Chess Opening Theory (CC BY-SA 4.0), see `services/assistant/corpus/README.md`.
 - Puzzles for the tactic model: Lichess puzzle database (CC0).
-- Browser libraries avoid GPL code: react-chessboard (MIT), chess.js (BSD-2), onnxruntime-web (MIT). Stockfish (GPL-3) runs only as a separate server process.
+- Browser libraries: react-chessboard (MIT), chess.js (BSD-2), onnxruntime-web (MIT). Stockfish (GPL-3) runs as a separate server process. Maia-3 source is AGPL-3.0. Its weight license needs clarification before public model distribution. See [licensing and deployment](docs/maia3.md#licensing-and-deployment-boundary).

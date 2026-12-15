@@ -234,13 +234,25 @@
           },
           "games": 23,
           "latency": {
-            "singleP50Ms": 1.1436879867687821,
-            "singleP95Ms": 1.6568000050028786,
+            "singleP50Ms": 1.0271040082443506,
+            "singleP95Ms": 1.5424581506522372,
             "batchSize": 32,
-            "throughputPositionsPerSecond": 1305.011197111592
+            "throughputPositionsPerSecond": 1239.1066407130284
           },
-          "openingMoveDistributionTV": 0.2681818181818182,
-          "peakProcessRssBytes": 305184768,
+          "openingMoveDistributionTV": 0.6491653949337198,
+          "gameBootstrap95": {
+            "top1": [
+              0.4378594481263938,
+              0.5093153910867784
+            ],
+            "nll": [
+              1.7417484215741283,
+              1.969296250227923
+            ],
+            "replicates": 300,
+            "seed": 7
+          },
+          "peakProcessRssBytes": 277512192,
           "checkpointBytes": 2379151,
           "quality": {
             "engine": "Stockfish 19",
@@ -251,28 +263,28 @@
             "overall": {
               "human": {
                 "positions": 32,
-                "meanLossCp": 78.53125,
-                "blunderFrequency": 0.15625,
+                "meanLossCp": 71.09375,
+                "blunderFrequency": 0.125,
                 "lossCpPercentiles": [
                   0.0,
                   0.0,
-                  8.0,
-                  74.5,
-                  304.4999999999999,
-                  775.0
+                  5.5,
+                  75.5,
+                  297.0,
+                  752.0
                 ]
               },
               "sampled": {
                 "positions": 32,
-                "meanLossCp": 131.4375,
-                "blunderFrequency": 0.1875,
+                "meanLossCp": 133.21875,
+                "blunderFrequency": 0.21875,
                 "lossCpPercentiles": [
                   0.0,
-                  5.0,
-                  34.0,
-                  113.25,
-                  563.85,
-                  982.0
+                  2.0,
+                  24.0,
+                  133.0,
+                  586.0999999999999,
+                  933.0
                 ]
               }
             },
@@ -280,84 +292,84 @@
               "opening": {
                 "human": {
                   "positions": 12,
-                  "meanLossCp": 60.5,
+                  "meanLossCp": 53.916666666666664,
                   "blunderFrequency": 0.08333333333333333,
                   "lossCpPercentiles": [
                     0.0,
                     0.0,
-                    13.5,
-                    67.75,
-                    234.0999999999998,
-                    387.0
+                    16.0,
+                    75.5,
+                    195.79999999999987,
+                    297.0
                   ]
                 },
                 "sampled": {
                   "positions": 12,
-                  "meanLossCp": 71.83333333333333,
+                  "meanLossCp": 72.66666666666667,
                   "blunderFrequency": 0.08333333333333333,
                   "lossCpPercentiles": [
                     0.0,
-                    4.5,
-                    12.5,
-                    53.5,
-                    317.99999999999966,
-                    571.0
+                    7.25,
+                    14.0,
+                    48.0,
+                    322.9499999999997,
+                    560.0
                   ]
                 }
               },
               "middlegame": {
                 "human": {
                   "positions": 10,
-                  "meanLossCp": 167.9,
-                  "blunderFrequency": 0.4,
+                  "meanLossCp": 158.2,
+                  "blunderFrequency": 0.3,
                   "lossCpPercentiles": [
                     0.0,
-                    12.5,
-                    109.5,
-                    212.0,
-                    532.8999999999994,
-                    775.0
+                    0.0,
+                    63.5,
+                    226.5,
+                    547.2499999999995,
+                    752.0
                   ]
                 },
                 "sampled": {
                   "positions": 10,
-                  "meanLossCp": 204.8,
-                  "blunderFrequency": 0.3,
+                  "meanLossCp": 209.3,
+                  "blunderFrequency": 0.4,
                   "lossCpPercentiles": [
                     0.0,
-                    17.5,
-                    107.0,
-                    247.5,
-                    693.0999999999993,
-                    982.0
+                    16.75,
+                    111.5,
+                    241.25,
+                    706.1999999999995,
+                    933.0
                   ]
                 }
               },
               "endgame": {
                 "human": {
                   "positions": 10,
-                  "meanLossCp": 10.8,
+                  "meanLossCp": 4.6,
                   "blunderFrequency": 0.0,
                   "lossCpPercentiles": [
                     0.0,
                     0.0,
-                    0.0,
-                    4.5,
-                    52.199999999999974,
-                    63.0
+                    3.0,
+                    9.75,
+                    11.549999999999999,
+                    12.0
                   ]
                 },
                 "sampled": {
                   "positions": 10,
-                  "meanLossCp": 129.6,
+                  "meanLossCp": 129.8,
                   "blunderFrequency": 0.2,
                   "lossCpPercentiles": [
                     0.0,
-                    4.5,
-                    41.5,
-                    79.0,
-                    526.05,
-                    558.0
+                    0.25,
+                    32.0,
+                    72.75,
+                    553.1999999999998,
+                    618.0
                   ]
                 }
               }
@@ -596,13 +608,25 @@
           },
           "games": 23,
           "latency": {
-            "singleP50Ms": 1.0799374722409993,
-            "singleP95Ms": 1.57722499279771,
+            "singleP50Ms": 0.9250834700651467,
+            "singleP95Ms": 1.0453396796947345,
             "batchSize": 32,
-            "throughputPositionsPerSecond": 1275.1088614043965
+            "throughputPositionsPerSecond": 1630.4219587123066
           },
-          "openingMoveDistributionTV": 0.4247787610619469,
-          "peakProcessRssBytes": 335462400,
+          "openingMoveDistributionTV": 0.6861148937047648,
+          "gameBootstrap95": {
+            "top1": [
+              0.3248994368463395,
+              0.38865139116202946
+            ],
+            "nll": [
+              2.0731819646002805,
+              2.2814159470259576
+            ],
+            "replicates": 300,
+            "seed": 7
+          },
+          "peakProcessRssBytes": 288669696,
           "checkpointBytes": 2379151,
           "quality": {
             "engine": "Stockfish 19",
@@ -613,28 +637,28 @@
             "overall": {
               "human": {
                 "positions": 32,
-                "meanLossCp": 30.59375,
+                "meanLossCp": 18.5,
                 "blunderFrequency": 0.03125,
                 "lossCpPercentiles": [
                   0.0,
                   0.0,
-                  10.0,
-                  26.0,
-                  173.79999999999998,
-                  293.0
+                  0.0,
+                  18.5,
+                  65.79999999999998,
+                  209.0
                 ]
               },
               "sampled": {
                 "positions": 32,
-                "meanLossCp": 185.9375,
-                "blunderFrequency": 0.28125,
+                "meanLossCp": 190.09375,
+                "blunderFrequency": 0.3125,
                 "lossCpPercentiles": [
                   0.0,
-                  5.75,
-                  29.0,
-                  232.25,
-                  783.9,
-                  1220.0
+                  0.0,
+                  34.5,
+                  222.5,
+                  790.6,
+                  1255.0
                 ]
               }
             },
@@ -642,84 +666,84 @@
               "opening": {
                 "human": {
                   "positions": 7,
-                  "meanLossCp": 7.428571428571429,
+                  "meanLossCp": 2.857142857142857,
                   "blunderFrequency": 0.0,
                   "lossCpPercentiles": [
                     0.0,
                     0.0,
-                    3.0,
-                    10.0,
-                    24.19999999999999,
-                    29.0
+                    0.0,
+                    2.0,
+                    12.399999999999991,
+                    16.0
                   ]
                 },
                 "sampled": {
                   "positions": 7,
-                  "meanLossCp": 40.285714285714285,
+                  "meanLossCp": 41.714285714285715,
                   "blunderFrequency": 0.14285714285714285,
                   "lossCpPercentiles": [
                     0.0,
-                    1.0,
-                    2.0,
-                    22.5,
-                    172.09999999999985,
-                    233.0
+                    0.5,
+                    7.0,
+                    13.5,
+                    184.69999999999982,
+                    257.0
                   ]
                 }
               },
               "middlegame": {
                 "human": {
                   "positions": 16,
-                  "meanLossCp": 23.25,
-                  "blunderFrequency": 0.0,
+                  "meanLossCp": 27.3125,
+                  "blunderFrequency": 0.0625,
                   "lossCpPercentiles": [
                     0.0,
                     0.0,
-                    12.0,
-                    26.75,
-                    82.0,
-                    163.0
+                    0.0,
+                    37.5,
+                    111.5,
+                    209.0
                   ]
                 },
                 "sampled": {
                   "positions": 16,
-                  "meanLossCp": 251.8125,
-                  "blunderFrequency": 0.3125,
+                  "meanLossCp": 259.5625,
+                  "blunderFrequency": 0.375,
                   "lossCpPercentiles": [
                     0.0,
-                    19.25,
-                    71.0,
-                    363.25,
-                    893.75,
-                    1220.0
+                    0.0,
+                    47.5,
+                    368.5,
+                    910.0,
+                    1255.0
                   ]
                 }
               },
               "endgame": {
                 "human": {
                   "positions": 9,
-                  "meanLossCp": 61.666666666666664,
-                  "blunderFrequency": 0.1111111111111111,
+                  "meanLossCp": 15.0,
+                  "blunderFrequency": 0.0,
                   "lossCpPercentiles": [
                     0.0,
                     0.0,
-                    13.0,
-                    31.0,
-                    250.59999999999997,
-                    293.0
+                    4.0,
+                    23.0,
+                    46.599999999999994,
+                    51.0
                   ]
                 },
                 "sampled": {
                   "positions": 9,
-                  "meanLossCp": 182.11111111111111,
+                  "meanLossCp": 182.0,
                   "blunderFrequency": 0.3333333333333333,
                   "lossCpPercentiles": [
                     0.0,
-                    7.0,
-                    107.0,
-                    232.0,
-                    575.1999999999999,
-                    680.0
+                    31.0,
+                    75.0,
+                    207.0,
+                    561.0,
+                    627.0
                   ]
                 }
               }
@@ -958,13 +982,25 @@
           },
           "games": 23,
           "latency": {
-            "singleP50Ms": 0.9807705064304173,
-            "singleP95Ms": 1.2578669819049537,
+            "singleP50Ms": 0.9044375037774444,
+            "singleP95Ms": 1.1245311150560156,
             "batchSize": 32,
-            "throughputPositionsPerSecond": 1417.256289139616
+            "throughputPositionsPerSecond": 1632.2169637594404
           },
-          "openingMoveDistributionTV": 0.3111111111111111,
-          "peakProcessRssBytes": 352550912,
+          "openingMoveDistributionTV": 0.6279438749042487,
+          "gameBootstrap95": {
+            "top1": [
+              0.3422221618503391,
+              0.39804086502952696
+            ],
+            "nll": [
+              2.0298674532235967,
+              2.216478348675713
+            ],
+            "replicates": 300,
+            "seed": 7
+          },
+          "peakProcessRssBytes": 289898496,
           "checkpointBytes": 2379151,
           "quality": {
             "engine": "Stockfish 19",
@@ -975,28 +1011,28 @@
             "overall": {
               "human": {
                 "positions": 32,
-                "meanLossCp": 20.4375,
-                "blunderFrequency": 0.03125,
+                "meanLossCp": 20.9375,
+                "blunderFrequency": 0.0,
                 "lossCpPercentiles": [
                   0.0,
                   0.0,
-                  4.5,
-                  18.5,
-                  80.85,
-                  219.0
+                  7.0,
+                  28.0,
+                  60.699999999999996,
+                  153.0
                 ]
               },
               "sampled": {
                 "positions": 32,
-                "meanLossCp": 196.53125,
+                "meanLossCp": 203.375,
                 "blunderFrequency": 0.3125,
                 "lossCpPercentiles": [
                   0.0,
-                  3.25,
-                  55.5,
-                  233.5,
-                  789.7499999999999,
-                  1109.0
+                  3.5,
+                  74.0,
+                  257.0,
+                  857.2499999999998,
+                  1046.0
                 ]
               }
             },
@@ -1004,84 +1040,84 @@
               "opening": {
                 "human": {
                   "positions": 4,
-                  "meanLossCp": 0.0,
+                  "meanLossCp": 2.0,
                   "blunderFrequency": 0.0,
                   "lossCpPercentiles": [
                     0.0,
                     0.0,
                     0.0,
-                    0.0,
-                    0.0,
-                    0.0
+                    2.0,
+                    6.799999999999997,
+                    8.0
                   ]
                 },
                 "sampled": {
                   "positions": 4,
-                  "meanLossCp": 285.25,
+                  "meanLossCp": 254.5,
                   "blunderFrequency": 0.25,
                   "lossCpPercentiles": [
                     0.0,
-                    10.5,
-                    16.0,
-                    290.75,
-                    945.3499999999997,
-                    1109.0
+                    0.0,
+                    2.0,
+                    256.5,
+                    862.4999999999997,
+                    1014.0
                   ]
                 }
               },
               "middlegame": {
                 "human": {
                   "positions": 18,
-                  "meanLossCp": 26.88888888888889,
-                  "blunderFrequency": 0.05555555555555555,
+                  "meanLossCp": 24.22222222222222,
+                  "blunderFrequency": 0.0,
                   "lossCpPercentiles": [
                     0.0,
                     0.0,
-                    8.5,
-                    18.75,
-                    107.6499999999998,
-                    219.0
+                    6.0,
+                    36.5,
+                    77.34999999999988,
+                    153.0
                   ]
                 },
                 "sampled": {
                   "positions": 18,
-                  "meanLossCp": 177.88888888888889,
+                  "meanLossCp": 183.66666666666666,
                   "blunderFrequency": 0.2777777777777778,
                   "lossCpPercentiles": [
                     0.0,
-                    1.75,
+                    0.5,
                     102.0,
-                    195.75,
-                    703.9999999999997,
-                    908.0
+                    191.75,
+                    705.1499999999994,
+                    1046.0
                   ]
                 }
               },
               "endgame": {
                 "human": {
                   "positions": 10,
-                  "meanLossCp": 17.0,
+                  "meanLossCp": 22.6,
                   "blunderFrequency": 0.0,
                   "lossCpPercentiles": [
                     0.0,
-                    0.0,
-                    10.5,
-                    22.5,
-                    55.14999999999996,
-                    70.0
+                    6.0,
+                    14.5,
+                    42.5,
+                    56.65,
+                    58.0
                   ]
                 },
                 "sampled": {
                   "positions": 10,
-                  "meanLossCp": 194.6,
+                  "meanLossCp": 218.4,
                   "blunderFrequency": 0.4,
                   "lossCpPercentiles": [
-                    0.0,
-                    5.75,
-                    12.0,
-                    400.0,
-                    605.2499999999998,
-                    693.0
+                    6.0,
+                    16.75,
+                    63.5,
+                    426.5,
+                    608.3999999999997,
+                    729.0
                   ]
                 }
               }

@@ -25,6 +25,43 @@
 
 ## Execution
 
-Repository inspection and upstream research are complete for the affected paths. Baseline evaluation, inference parity, personalization, browser integration, and checks are in progress.
+1. Audited the affected frontend, API, source clients, workers, model pipeline, export, tests, and deployment configuration.
+2. Reproduced a ResNet baseline from stored public games. Committed actual reports before replacing the practice path.
+3. Validated the official 5M checkpoint against upstream. Added checks for both colors, real history, castling, en passant, and promotions.
+4. Added chronological personalization, three adaptation strategies, validation stopping, temperature fitting, independent tests, and immutable registration.
+5. Made pure human simulation the default. Removed Stockfish and opening-book overrides from that path. Kept guided ResNet practice explicit.
+6. Compared four model variants. Tested head-only, final-two-block, and full tuning. Ran a fixed-holdout data sweep with 50, 100, and 250 training games.
+7. Added a separate FP32 ONNX export. Verified logits and legal move parity. Added a bounded browser model cache.
+8. Connected model-family selection, progress, failure states, generic/partial admission, test metrics, and actual browser inference.
+9. Added regression tests and setup, architecture, measurement, and license documentation. Final checks and remote CI are recorded below.
 
-No Maia-3 improvement has been measured yet. No large dataset download or paid training job has started.
+## Findings and decisions
+
+- On the 100-game M4rpheus sample, Maia test move match rose from 59.31% to 60.86%. EricRosen did not benefit from adaptation, so its selected weights remain generic.
+- Head-only tuning reduced M4rpheus test move match. The result remains in the report.
+- The DrNykterstein diagnostic sample can overlap base-model pretraining. It is not evidence of generalization beyond pretraining.
+- A fixed-holdout sweep improved from 58.65% for generic Maia to 60.37%, 60.99%, and 61.03% with 50, 100, and 250 training games.
+- Export-only RMSNorm decomposition resolves an unsupported ONNX operator. It does not alter the training network.
+- A benchmark regression test proved that retained Stockfish search state could change human reference scores across model comparisons. Measurements now reset search state.
+- A queue regression test proved that an expired Python worker could complete a replacement claim. Claim-conditional updates and guarded registration prevent that race.
+- Maia value-head outcomes are hidden in the personal-model view because outcome calibration was not measured.
+
+## Checks
+
+- Regression tests failed with the old nonfinite-logit handling, old queue completion, and retained benchmark search state. They passed with the fixes.
+- Native upstream parity, Python/browser encoding fixtures, ONNX parity, and real queued PostgreSQL training passed.
+- Real personal-model browser inference passed on desktop and mobile with Stockfish unavailable.
+- The existing timed Stockfish MultiPV API test exposed lost root lines across partial iterations. The collector now retains distinct earlier roots with their actual depth. The original API assertion and a focused unit test pass.
+- Final local checks passed: 132 ML tests, 83 frontend unit tests, 30 desktop/mobile browser tests, and 62 assistant tests.
+- Go formatting, vet, the full race suite, and generated opening checks passed. Frontend types, lint, and production build passed. Both Python lint suites passed. Docker Compose configuration passed.
+- The deterministic assistant golden evaluation passed all 25 questions. It tests tool plumbing, not live language-model quality.
+- Upstream checkpoint provisioning and checksum verification passed. Export warnings concern the legacy ONNX tracer. Shape and numerical parity tests passed despite those warnings.
+- Remote CI is pending the authorized push.
+- No large corpus download, paid training, cloud provisioning, or model artifact publication occurred.
+
+## Remaining limits
+
+- Weight licensing needs clarification before public model distribution. API serving defaults to disabled, and no repository license was changed.
+- Public deployment was not performed. Enabling `MAIA3_ENABLED` requires operator review and a configured checkpoint.
+- Quantization, larger checkpoints, GPU/MPS deployment, LoRA, and 500/1,000/full-history data-size experiments remain unmeasured.
+- The current evidence covers a few players. Small personalization gains do not establish exact imitation or playing strength.

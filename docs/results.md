@@ -1,5 +1,8 @@
 # Results
 
+These are historical ResNet and analysis results. The current Maia-3 comparison uses fresh chronological holdouts and reports its own limitations in [maia3-results.md](maia3-results.md). Historical Stockfish-assisted practice numbers do not describe pure human simulation.
+
+
 Every number on this page comes from a command in this repo. The command is given above each table. Numbers marked *synthetic* come from hand-written test sets, not from real users.
 
 All runs: Apple M-series laptop (10 cores, 24 GB), PyTorch MPS for training, CPU for inference. The raw outputs are in `services/ml/results/` and `assistant/eval/`.

@@ -1,5 +1,8 @@
 # Opponent training and the practice coach
 
+This document describes legacy ResNet training and guided practice. Current human simulation defaults to learned-policy sampling without engine corrections or opening overrides. See [Maia-3 integration](maia3.md) and [current benchmark results](maia3-results.md).
+
+
 Skewer supports preparation before an offline match. A personal model predicts an opponent's historical move choices. It cannot reproduce a person exactly.
 
 ## From username to practice

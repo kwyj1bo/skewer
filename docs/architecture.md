@@ -103,6 +103,8 @@ Migrations are plain SQL files in `apps/api/internal/db/migrations`, applied in 
 
 ## Machine learning
 
+Maia-3 is an optional second human-policy family. Its full pipeline, inputs, export path, and license boundary are documented in [maia3.md](maia3.md). Practice defaults to pure human-policy sampling. The older Stockfish quality calibration applies only to explicitly selected guided ResNet practice.
+
 - **Human-move networks.** SE-ResNet, 6 blocks × 64 channels, 585k parameters. Input: 12 piece planes plus castling and en passant, mirrored so the side to move is always "white". Output: 4096 from-to move logits and win/draw/loss. One network per rating band (1100, 1500, 1900), trained on 4 million Lichess positions each.
 - **Serving.** Static int8 quantisation to ONNX (0.74 MB). The browser runs it with onnxruntime-web. The Python services run the same ONNX file. A shared fixture checks that the TypeScript and Python encoders give the same input.
 - **Opponent bots.** Started by default when a scout finishes (unless the player got a bot in the last 7 days). The bot API returns an estimate of the time left (`etaSeconds`) from measured download and training rates. `bot.fetch` (Go worker) downloads up to 2,000 of the player's games in the time class, then queues `ml.bot`. Copy the band network for the player's rating, freeze the stem and the first 3 blocks, fine-tune on the player's moves, stop early on held-out games, keep the result only if it beats the base network, fit a temperature. Stored in `bot_models` and served to the browser as ONNX.

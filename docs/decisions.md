@@ -84,3 +84,12 @@ The main design choices, the options that were rejected, and why.
 - Keep up to 50 recent opponents in this browser. Validate stored rows before rendering them.
 - Use local system fonts, shared color tokens, and a responsive navigation bar across the site.
 - Run browser tests for both platforms at desktop and phone sizes. CI uses bundled Chromium. Local tests can use an installed Chrome.
+
+
+## Maia-3 as a separate human policy
+
+Keep ResNet as a reproducible baseline. Use the pinned official Maia-3 5M model for the new policy family. Train from human moves and select weights using chronological validation games. Report the untouched future test games separately.
+
+Human simulation never uses Stockfish or an opening book to change the learned policy. Guided ResNet practice remains explicit. Use a separate FP32 ONNX exporter and verify parity before registering a checkpoint.
+
+Do not distribute Maia weights with Git or Docker images. Default Maia model serving to disabled while the weight license and combined deployment obligations need review. See [the implementation notes](maia3.md).
