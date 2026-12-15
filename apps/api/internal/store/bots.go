@@ -27,11 +27,12 @@ type Bot struct {
 // BotJob is the state of the newest bot job for a player: bot.fetch while
 // their games download, then ml.bot while the model trains.
 type BotJob struct {
-	FullHistory bool      `json:"fullHistory"`
-	Kind        string    `json:"kind"`
-	Status      string    `json:"status"`
-	Error       *string   `json:"error,omitempty"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	FullHistory bool            `json:"fullHistory"`
+	Kind        string          `json:"kind"`
+	Status      string          `json:"status"`
+	Error       *string         `json:"error,omitempty"`
+	UpdatedAt   time.Time       `json:"updatedAt"`
+	Progress    json.RawMessage `json:"progress,omitempty"`
 }
 
 func (s *Store) LatestBot(ctx context.Context, playerID int64, timeClass ...string) (Bot, error) {
@@ -39,9 +40,18 @@ func (s *Store) LatestBot(ctx context.Context, playerID int64, timeClass ...stri
 	if len(timeClass) > 0 && timeClass[0] != "" {
 		tc = timeClass[0]
 	}
+	return s.LatestBotForFamily(ctx, playerID, tc, "")
+}
+
+func (s *Store) LatestBotForFamily(ctx context.Context, playerID int64, tc, family string) (Bot, error) {
+	if tc == "" {
+		tc = "all"
+	}
 	var b Bot
 	err := s.Pool.QueryRow(ctx, `SELECT id, player_id, time_class, base_model, personal, games, positions, temperature, sha256, metrics, created_at
-		FROM bot_models WHERE player_id = $1 AND time_class=$2 ORDER BY created_at DESC LIMIT 1`, playerID, tc).
+		FROM bot_models WHERE player_id = $1 AND time_class=$2
+		AND ($3='' OR ($3='maia3' AND base_model='maia3-5m') OR ($3='resnet' AND base_model<>'maia3-5m'))
+		ORDER BY created_at DESC,id DESC LIMIT 1`, playerID, tc, family).
 		Scan(&b.ID, &b.PlayerID, &b.TimeClass, &b.BaseModel, &b.Personal, &b.Games, &b.Positions, &b.Temperature, &b.SHA256, &b.Metrics, &b.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, ErrNotFound
@@ -60,15 +70,32 @@ func (s *Store) BotModel(ctx context.Context, id int64) ([]byte, string, error) 
 	return blob, sha, err
 }
 
+func (s *Store) IsMaiaBot(ctx context.Context, id int64) (bool, error) {
+	var maia bool
+	err := s.Pool.QueryRow(ctx, `SELECT base_model='maia3-5m' FROM bot_models WHERE id=$1`, id).Scan(&maia)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return maia, err
+}
+
 func (s *Store) LatestBotJob(ctx context.Context, playerID int64, timeClass ...string) (BotJob, error) {
 	tc := "all"
 	if len(timeClass) > 0 && timeClass[0] != "" {
 		tc = timeClass[0]
 	}
+	return s.LatestBotJobForFamily(ctx, playerID, tc, "")
+}
+
+func (s *Store) LatestBotJobForFamily(ctx context.Context, playerID int64, tc, family string) (BotJob, error) {
+	if tc == "" {
+		tc = "all"
+	}
 	var j BotJob
-	err := s.Pool.QueryRow(ctx, `SELECT kind, status, last_error, updated_at, coalesce((payload->>'fullHistory')::boolean,false) FROM jobs
-		WHERE kind IN ('bot.fetch', 'ml.bot') AND (payload->>'playerId')::bigint = $1 AND coalesce(nullif(payload->>'timeClass',''),'all')=$2 ORDER BY id DESC LIMIT 1`, playerID, tc).
-		Scan(&j.Kind, &j.Status, &j.Error, &j.UpdatedAt, &j.FullHistory)
+	err := s.Pool.QueryRow(ctx, `SELECT kind, status, last_error, updated_at, coalesce((payload->>'fullHistory')::boolean,false),payload->'progress' FROM jobs
+		WHERE kind IN ('bot.fetch', 'ml.bot') AND (payload->>'playerId')::bigint = $1 AND coalesce(nullif(payload->>'timeClass',''),'all')=$2
+		AND ($3='' OR coalesce(payload->>'modelFamily','resnet')=$3) ORDER BY id DESC LIMIT 1`, playerID, tc, family).
+		Scan(&j.Kind, &j.Status, &j.Error, &j.UpdatedAt, &j.FullHistory, &j.Progress)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return j, ErrNotFound
 	}

@@ -33,6 +33,7 @@ type BotPayload struct {
 	TimeClass   string `json:"timeClass"`
 	FullHistory bool   `json:"fullHistory"`
 	FetchJobID  int64  `json:"fetchJobId,omitempty"`
+	ModelFamily string `json:"modelFamily,omitempty"`
 }
 
 func (s *Service) handleBotFetch(ctx context.Context, job queue.Job) error {

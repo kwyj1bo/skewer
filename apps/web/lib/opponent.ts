@@ -16,7 +16,7 @@ export function playLink(scoutId: string, yours: PlayingColor = "white"): string
 /** Admission and status use the same evidence of completed personal training. */
 export function personalModelReady(info: BotInfo | null): boolean {
   const model = info?.bot;
-  return Boolean(model?.personal && info?.modelUrl && model.metrics?.historyScope === "full_public"
+  return Boolean(info?.available !== false && model?.personal && info?.modelUrl && model.metrics?.historyScope === "full_public"
     && model.metrics.coverage?.complete && !model.metrics.dataset_limited);
 }
 

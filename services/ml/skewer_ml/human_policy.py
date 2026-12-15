@@ -20,6 +20,7 @@ from .train import load_model
 
 UPSTREAM_REVISION = "1e13597c42d4858b7cfd7cfdae01e297263364b2"
 WEIGHT_REVISION = "b6559de2398d7140b985f28fd2c19fb5e47ddabe"
+OFFICIAL_SHA256 = "ba14208b2992d85502f5fb501934abf6aaaeb355e9f3fdf90e326911f562524f"
 MOVES = get_all_possible_moves()
 MOVE_INDEX = {move: i for i, move in enumerate(MOVES)}
 

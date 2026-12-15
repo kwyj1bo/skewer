@@ -31,11 +31,12 @@ export default function SessionSetup({
   const [error, setError] = useState("");
   const [training, setTraining] = useState(false);
   const [standIn, setStandIn] = useState(false);
-  const [practiceMode, setPracticeMode] = useState<"calibrated" | "prepared" | "raw">("calibrated");
+  const [practiceMode, setPracticeMode] = useState<"human" | "calibrated" | "prepared" | "raw">("human");
+  const [modelFamily, setModelFamily] = useState<"resnet" | "maia3">("maia3");
   const [searchBudget, setSearchBudget] = useState(2400);
   const ready = personalModelReady(info);
   const calibrated = modelCalibration(info);
-  const canStart = (ready || standIn) && (practiceMode !== "calibrated" || !!calibrated);
+  const canStart = info?.available !== false && (ready || (standIn && (modelFamily === "resnet" || !!info?.modelUrl))) && (practiceMode !== "calibrated" || !!calibrated);
   const requirePersonal = playing ? sessionPersonalOnly : ready || !standIn;
   const theirs = opponentColor(yours);
   const positions = useMemo(() => rehearsalPositions(r, yours), [r, yours]);
@@ -48,10 +49,11 @@ export default function SessionSetup({
       scoutId: scout.id,
       personalOnly: requirePersonal,
       practiceMode,
+      modelFamily,
       searchBudgetMs: searchBudget,
       modelSnapshot: sessionModel ?? undefined,
     }),
-    [r.player.id, r.player.username, r.timeClass, theirs, scout.id, requirePersonal, practiceMode, searchBudget, sessionModel],
+    [r.player.id, r.player.username, r.timeClass, theirs, scout.id, requirePersonal, practiceMode, modelFamily, searchBudget, sessionModel],
   );
 
   useEffect(() => {
@@ -68,14 +70,14 @@ export default function SessionSetup({
     const requested = new Set<number>();
     const refresh = async () => {
       try {
-        const next = await api.bot(r.player.id, r.timeClass);
+        const next = await api.bot(r.player.id, r.timeClass, modelFamily);
         if (ctl.signal.aborted) return;
         setInfo(next);
         setError("");
         const c = next.bot?.metrics?.calibration;
         const busy = ["queued", "running"].includes(next.calibrationJob?.status ?? "");
         const insufficient = c?.version === 1 && c.modelSha256 === next.bot?.sha256 && c.status === "insufficient";
-        if (next.bot?.sha256 && !modelCalibration(next) && !insufficient && !busy
+        if (modelFamily === "resnet" && practiceMode === "calibrated" && next.bot?.sha256 && !modelCalibration(next) && !insufficient && !busy
           && next.calibrationJob?.status !== "dead" && !requested.has(next.bot.id)) {
           requested.add(next.bot.id);
           await api.calibrateBot(r.player.id, r.timeClass);
@@ -91,14 +93,14 @@ export default function SessionSetup({
       ctl.abort();
       clearTimeout(timer);
     };
-  }, [r.player.id, r.player.username, r.player.platform, r.timeClass, r.gamesAnalysed, scout.id]);
+  }, [r.player.id, r.player.username, r.player.platform, r.timeClass, r.gamesAnalysed, scout.id, modelFamily, practiceMode]);
 
   async function train() {
     setTraining(true);
     setError("");
     try {
-      await api.trainBot(r.player.id, r.timeClass);
-      setInfo(await api.bot(r.player.id, r.timeClass));
+      await api.trainBot(r.player.id, r.timeClass, true, modelFamily);
+      setInfo(await api.bot(r.player.id, r.timeClass, modelFamily));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start training. Try again.");
     } finally {
@@ -110,7 +112,7 @@ export default function SessionSetup({
     setError("");
     try {
       await api.calibrateBot(r.player.id, r.timeClass);
-      setInfo(await api.bot(r.player.id, r.timeClass));
+      setInfo(await api.bot(r.player.id, r.timeClass, modelFamily));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start calibration.");
     }
@@ -141,7 +143,7 @@ export default function SessionSetup({
       {playing && (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-3">
           <p className="text-sm text-soft">
-            You have {yours}. {r.player.username} has {theirs}. Engine hints start off. {practiceMode === "calibrated" ? "Opponent calibration on." : practiceMode === "prepared" ? "Tactical checks on." : "Raw imitation, no tactical checks."}
+            You have {yours}. {r.player.username} has {theirs}. Engine hints start off. {practiceMode === "calibrated" ? "Opponent calibration on." : practiceMode === "prepared" ? "Tactical checks on." : "Human simulation, no engine corrections."}
           </p>
           <button onClick={() => setPlaying(false)} className="text-sm font-semibold text-mint">
             Change setup
@@ -166,11 +168,20 @@ export default function SessionSetup({
                   {positions.map((p) => <option key={p.id} value={p.fen}>After {p.label}</option>)}
                 </select>
               </label>
+              <label className="flex flex-col gap-2 text-sm">Human model
+                <select className="field" value={modelFamily} onChange={(e) => {
+                  setModelFamily(e.target.value as typeof modelFamily); setInfo(null); setStandIn(false); setPracticeMode("human");
+                }}>
+                  <option value="maia3">Maia-3 · personalized transformer</option>
+                  <option value="resnet">Skewer ResNet · baseline</option>
+                </select>
+              </label>
               <label className="flex flex-col gap-2 text-sm">Playing style
                 <select className="field" value={practiceMode} onChange={(e) => setPracticeMode(e.target.value as typeof practiceMode)}>
-                  <option value="calibrated">Match opponent · calibrated</option>
-                  <option value="prepared">Learned style + tactical checks</option>
-                  <option value="raw">Raw imitation · experimental, no search</option>
+                  <option value="human">Human simulation · learned moves only</option>
+                  {modelFamily === "resnet" && <option value="calibrated">Guided practice · engine quality calibration</option>}
+                  {modelFamily === "resnet" && <option value="prepared">Guided practice · tactical checks</option>}
+                  <option value="raw">Human simulation · legacy alias</option>
                 </select>
               </label>
               {practiceMode === "prepared" && <label className="flex flex-col gap-2 text-sm">Search budget per reply
@@ -184,13 +195,13 @@ export default function SessionSetup({
                 ? "Uses this player's measured move quality and learned preferences. Calibration runs automatically after training and uses a fixed search budget. It does not establish an Elo rating."
                 : practiceMode === "prepared"
                 ? "Your opponent's model supplies the style. Stockfish checks the choices and can correct tactical errors. Search can take longer when the engine is busy."
-                : "Pure move prediction can blunder or stalemate. It has no tactical search and does not establish playing strength."}</p>
+                : "Samples the learned legal move distribution. It can reproduce mistakes. No Stockfish corrections or forced opening moves influence its replies."}</p>
               {practiceMode === "calibrated" && !calibrated && <p className="text-xs text-warn">Waiting for opponent calibration. You can explicitly choose tactical checks or raw imitation while it completes.</p>}
               <button disabled={!canStart} onClick={() => { setSessionModel(info); setSessionPersonalOnly(ready || !standIn); setSession((s) => s + 1); setPlaying(true); }} className="primary-action">
                 <Swords size={17} /> Play as {yours} <ArrowRight size={16} />
               </button>
               {!ready && <label className="flex items-start gap-2 text-xs leading-relaxed text-muted">
-                <input type="checkbox" checked={standIn} onChange={(e) => { setStandIn(e.target.checked); if (e.target.checked && practiceMode === "calibrated") setPracticeMode("prepared"); }} className="mt-0.5 accent-mint" />
+                <input type="checkbox" disabled={modelFamily === "maia3" && !info?.modelUrl} checked={standIn} onChange={(e) => { setStandIn(e.target.checked); if (e.target.checked && practiceMode === "calibrated") setPracticeMode("human"); }} className="mt-0.5 accent-mint" />
                 Practise with a general model or the current partial model while waiting. Full-history training is not ready.
               </label>}
             </div>
@@ -211,8 +222,7 @@ export default function SessionSetup({
         />
       )}
       <p className="text-sm text-muted">
-        A preparation tool for before and after your games. Model replies approximate historical tendencies; engine
-        fallback moves are labelled.
+        A preparation tool for before and after your games. Human simulation approximates historical choices, including mistakes. Stockfish remains available for analysis.
       </p>
     </main>
   );

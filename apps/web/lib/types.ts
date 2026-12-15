@@ -142,6 +142,9 @@ export type QualityCalibration = {
 };
 
 export type BotMetrics = {
+  modelFamily?: "resnet" | "maia3";
+  conditioning?: { selfElo: number; opponentElo: number; history: number; timeInfo: boolean };
+  split?: string;
   base_model: string; personal: boolean; games: number; train_positions: number; val_positions: number;
   base: { top1: number; top3: number; nll: number }; tuned: { top1: number; top3: number; nll: number };
   temperature: number;
@@ -155,13 +158,16 @@ export type BotMetrics = {
 };
 
 export type BotInfo = {
+  available?: boolean;
+  modelFamily?: "resnet" | "maia3";
   baseModel: string;
   engineVersion?: string;
   modelUrl?: string;
   coverage?: { timeClass: string; fullHistory: boolean; complete: boolean; fetchedGames: number; newGames: number };
   bot?: { id: number; playerId?: number; timeClass?: string; sha256?: string; baseModel: string; personal: boolean; games: number; positions: number; temperature: number; metrics: BotMetrics; createdAt: string };
   calibrationJob?: { kind: "ml.calibrate"; status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };
-  job?: { fullHistory?: boolean; kind?: "bot.fetch" | "ml.bot"; status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };
+  job?: { fullHistory?: boolean; kind?: "bot.fetch" | "ml.bot"; status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string;
+    progress?: { stage: string; epoch?: number; epochs?: number; completed: number; total: number } };
   /** Share of the player's moves that were mistakes or blunders, per game phase (from their latest scout). */
   errorRates?: Partial<Record<"opening" | "middlegame" | "endgame", number>>;
   /** Estimated seconds until the bot is ready, while a bot job is queued or running. */

@@ -36,7 +36,7 @@ from .calibration_fit import queued_calibration
 from .data import Positions
 from .encoding import planes_from_arrays
 from .export import to_int8
-from .jobs import Job, Permanent
+from .jobs import Job, Permanent, check_claim
 from .model import PolicyValueNet
 from .train import load_model
 
@@ -210,6 +210,7 @@ def handle_bot(dsn: str, models_dir: str) -> callable:
                     blob = f.read()
             sha = hashlib.sha256(blob).hexdigest()
             metrics["calibration"] = queued_calibration(sha)
+            check_claim(conn, job)
             inserted = conn.execute(
                 """INSERT INTO bot_models (player_id, base_model, personal, games, positions, temperature, onnx, sha256, metrics, time_class, training_job_id)
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (training_job_id) DO NOTHING RETURNING id""",

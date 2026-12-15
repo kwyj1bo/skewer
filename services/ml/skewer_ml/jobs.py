@@ -36,9 +36,19 @@ class Job:
     payload: dict
     attempts: int
     max_attempts: int
+    claim: str | None = None
 
 
 Handler = Callable[[Job], None]
+
+
+def check_claim(conn: psycopg.Connection, job: Job) -> None:
+    """Lock the current claim until a handler's model registration commits."""
+    if job.claim is None:
+        return
+    current = conn.execute("SELECT claim::text,status FROM jobs WHERE id=%s FOR UPDATE", (job.id,)).fetchone()
+    if current != (job.claim, "running"):
+        raise Permanent("training job lost its claim before registration")
 
 
 def backoff_seconds(attempt: int, base: float = 2.0, cap: float = 300.0) -> float:
@@ -57,49 +67,53 @@ class Runner:
     def claim(self, conn: psycopg.Connection) -> Job | None:
         row = conn.execute(
             """UPDATE jobs SET status = 'running', attempts = attempts + 1,
-                   locked_until = now() + make_interval(secs => %s), locked_by = %s, updated_at = now()
+                   locked_until = now() + make_interval(secs => %s), locked_by = %s, claim=gen_random_uuid(), updated_at = now()
                WHERE id = (SELECT id FROM jobs
                            WHERE status = 'queued' AND run_after <= now() AND kind = ANY(%s)
                            ORDER BY priority, run_after, id
                            FOR UPDATE SKIP LOCKED LIMIT 1)
-               RETURNING id, kind, payload, attempts, max_attempts""",
+               RETURNING id, kind, payload, attempts, max_attempts, claim::text""",
             (self.lease, self.id, list(self.handlers)),
         ).fetchone()
         conn.commit()
         if row is None:
             return None
         payload = row[2] if isinstance(row[2], dict) else json.loads(row[2])
-        return Job(row[0], row[1], payload, row[3], row[4])
+        return Job(row[0], row[1], payload, row[3], row[4], row[5])
 
-    def _heartbeat(self, job_id: int, done: threading.Event) -> None:
+    def _heartbeat(self, job: Job, done: threading.Event) -> None:
         with psycopg.connect(self.dsn, autocommit=True) as conn:
             while not done.wait(self.lease / 3):
-                conn.execute("UPDATE jobs SET locked_until = now() + make_interval(secs => %s) WHERE id = %s AND status = 'running'",
-                             (self.lease, job_id))
+                changed = conn.execute("""UPDATE jobs SET locked_until = now() + make_interval(secs => %s)
+                                          WHERE id = %s AND status = 'running' AND claim::text=%s""",
+                                       (self.lease, job.id, job.claim)).rowcount
+                if changed != 1:
+                    done.set()
 
     def execute(self, conn: psycopg.Connection, job: Job) -> str:
         done = threading.Event()
-        hb = threading.Thread(target=self._heartbeat, args=(job.id, done), daemon=True)
+        hb = threading.Thread(target=self._heartbeat, args=(job, done), daemon=True)
         hb.start()
         t0 = time.time()
         try:
             self.handlers[job.kind](job)
-            conn.execute("UPDATE jobs SET status = 'done', locked_until = NULL, last_error = NULL, updated_at = now() WHERE id = %s",
-                         (job.id,))
+            conn.execute("""UPDATE jobs SET status = 'done', locked_until = NULL, last_error = NULL, updated_at = now()
+                            WHERE id = %s AND claim::text=%s AND status='running'""", (job.id, job.claim))
             outcome = "ok"
             log.info("job done", extra={"job_id": job.id, "kind": job.kind, "s": round(time.time() - t0, 1)})
         except Exception as e:
             msg = f"{type(e).__name__}: {e}"[:2000]
             if isinstance(e, Permanent) or job.attempts >= job.max_attempts:
-                conn.execute("UPDATE jobs SET status = 'dead', locked_until = NULL, last_error = %s, updated_at = now() WHERE id = %s",
-                             (msg, job.id))
+                conn.execute("""UPDATE jobs SET status = 'dead', locked_until = NULL, last_error = %s, updated_at = now()
+                                WHERE id = %s AND claim::text=%s AND status='running'""", (msg, job.id, job.claim))
                 outcome = "dead"
                 log.exception("job dead", extra={"job_id": job.id, "kind": job.kind})
             else:
                 delay = backoff_seconds(job.attempts)
                 conn.execute("""UPDATE jobs SET status = 'queued', locked_until = NULL, last_error = %s,
-                                run_after = now() + make_interval(secs => %s), updated_at = now() WHERE id = %s""",
-                             (msg, delay, job.id))
+                                run_after = now() + make_interval(secs => %s), updated_at = now()
+                                WHERE id = %s AND claim::text=%s AND status='running'""",
+                             (msg, delay, job.id, job.claim))
                 outcome = "retry"
                 log.warning("job failed, will retry in %.0fs: %s", delay, msg, extra={"job_id": job.id})
         finally:

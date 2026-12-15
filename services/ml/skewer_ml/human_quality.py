@@ -21,11 +21,13 @@ def evaluate_quality(policy, rows, count: int, temperature: float = 1.0) -> dict
             legal = list(row.board.legal_moves)
             probs = probabilities(policy.logits([row])[0], temperature)
             move = legal[int(rng.choice(len(legal), p=probs))]
-            best = engine.analyse(row.board, limit)["score"].pov(row.board.turn).score(mate_score=1000)
+            # Reset search state for each measurement. A model's sampled reply must not
+            # change the next human reference score through Stockfish's transposition table.
+            best = engine.analyse(row.board, limit, game=object())["score"].pov(row.board.turn).score(mate_score=1000)
             for kind, candidate in (("human", row.played), ("sampled", move)):
                 after = row.board.copy()
                 after.push(candidate)
-                score = engine.analyse(after, limit)["score"].pov(row.board.turn).score(mate_score=1000)
+                score = engine.analyse(after, limit, game=object())["score"].pov(row.board.turn).score(mate_score=1000)
                 loss = max(0, min(2000, best - score))
                 groups[kind].append(loss)
                 phases[row.phase][kind].append(loss)

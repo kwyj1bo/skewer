@@ -6,10 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chessboard, type Arrow } from "react-chessboard";
 import { api } from "@/lib/api";
 import AssistantPanel from "@/components/assistant/assistant-panel";
-import { formatEval, fullFen, playUci, replayGame, sampleBook, sideToMove, whiteShare } from "@/lib/chess";
+import { formatEval, fullFen, playUci, replayGame, sideToMove, whiteShare } from "@/lib/chess";
 import type { Phase } from "@/lib/bot/guard";
 import { choosePracticeMove } from "@/lib/bot/practice-policy";
-import { predict, sample, type Prediction } from "@/lib/bot/model";
+import { predict, type Prediction } from "@/lib/bot/model";
+import { humanReply } from "@/lib/bot/human-policy";
 import type { BotInfo, BookMove, EngineLine } from "@/lib/types";
 import { modelCalibration } from "@/lib/opponent";
 
@@ -23,7 +24,8 @@ export type Opponent = {
   scoutId?: string;
   /** Require the personal network rather than a general stand-in. */
   personalOnly?: boolean;
-  practiceMode?: "calibrated" | "prepared" | "raw";
+  practiceMode?: "human" | "calibrated" | "prepared" | "raw";
+  modelFamily?: "resnet" | "maia3";
   searchBudgetMs?: number;
   modelSnapshot?: BotInfo;
 };
@@ -49,11 +51,9 @@ const GREEN = "rgba(29, 213, 160, 0.85)";
 /**
  * An interactive board. "Analyse" mode lets you move both sides with the
  * engine running. "Play" mode lets you play against the scouted opponent:
- * they answer with a move they actually played in that position (weighted
- * by how often). Once you leave their games, their bot answers: a neural
- * network trained to predict their moves (or, until one is trained, a
- * network for players of their rating). Checked practice searches those
- * preferences and rejects tactical outliers. Raw imitation skips search.
+ * human simulation samples a neural policy trained to predict their moves.
+ * Explicit guided practice can use historical preferences and Stockfish checks.
+ * Human simulation never uses those overrides, even when analysis is visible.
  */
 export default function PlayBoard({ initialFen, orientation = "white", opponent, hintArrows, startInPlayMode, assistant }: Props) {
   const start = fullFen(initialFen);
@@ -74,10 +74,11 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   const [flipped, setFlipped] = useState(false);
 
   // Which network plays for the opponent (or for "a player of this rating").
-  const modelUrl = opponent ? (botInfo ? botInfo.modelUrl ?? `/models/${botInfo.baseModel}.onnx` : null) : `/models/base-${band}.onnx`;
+  const modelUrl = opponent ? (botInfo?.modelUrl ?? (botInfo?.baseModel.startsWith("base-") ? `/models/${botInfo.baseModel}.onnx` : null)) : `/models/base-${band}.onnx`;
   const temperature = botInfo?.bot?.temperature ?? 1;
   const modelLabel = opponent
-    ? botInfo?.bot?.personal ? `${opponent.username}'s bot` : `a ${botInfo?.baseModel.replace("base-", "")}-level model`
+    ? botInfo?.bot?.personal ? `${opponent.username}'s ${botInfo.bot.metrics?.historyScope === "full_public" ? "personal" : "partial personal"} model`
+      : botInfo?.baseModel === "maia3-5m" ? "Generic Maia-3" : `a ${botInfo?.baseModel.replace("base-", "")}-band ResNet`
     : `a ${band}-level player`;
 
   const fen = line[cursor].fen;
@@ -90,6 +91,13 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   const turn = sideToMove(fen);
   const atEnd = cursor === line.length - 1;
   const gameOver = game.isGameOver();
+  const conditioning = botInfo?.bot?.metrics?.conditioning;
+  const ratings = useMemo(() => conditioning ? {
+    selfElo: turn === opponent?.color ? conditioning.selfElo : conditioning.opponentElo,
+    opponentElo: turn === opponent?.color ? conditioning.opponentElo : conditioning.selfElo,
+  } : undefined, [conditioning, turn, opponent?.color]);
+  const humanSimulation = opponent?.modelFamily === "maia3" || botInfo?.bot?.baseModel === "maia3-5m"
+    || opponent?.practiceMode === "human" || opponent?.practiceMode === "raw" || opponent?.practiceMode === undefined;
 
   const push = useCallback((uci: string, by: Node["by"]) => {
     const g = new Chess(line[cursor].fen);
@@ -134,13 +142,13 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     let started = false;
-    const load = (): Promise<void> => api.bot(opponent.playerId, opponent.timeClass).then((b) => {
+    const load = (): Promise<void> => api.bot(opponent.playerId, opponent.timeClass, opponent.modelFamily).then((b) => {
       if (!live) return;
       setBotInfo(b);
       if (!b.bot && !b.job && !started) {
         // Nobody has trained this player's bot yet: start now, so the next game plays like them.
         started = true;
-        void api.trainBot(opponent.playerId, opponent.timeClass).then(load).catch(() => {});
+        void api.trainBot(opponent.playerId, opponent.timeClass, true, opponent.modelFamily).then(load).catch(() => {});
         return;
       }
       if (b.job && (b.job.status === "queued" || b.job.status === "running")) timer = setTimeout(load, 5000);
@@ -155,9 +163,9 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   useEffect(() => {
     if (!showHuman || gameOver || !modelUrl) return;
     let live = true;
-    predict(modelUrl, game).then((pred) => live && setHuman({ fen, url: modelUrl, pred })).catch(() => {});
+    predict(modelUrl, game, ratings).then((pred) => live && setHuman({ fen, url: modelUrl, pred })).catch(() => {});
     return () => { live = false; };
-  }, [fen, game, gameOver, modelUrl, showHuman]);
+  }, [fen, game, gameOver, modelUrl, showHuman, ratings]);
 
   // In play mode, answer for the opponent when it is their move.
   useEffect(() => {
@@ -165,9 +173,9 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
       setThinking(false);
       return;
     }
-    if (!book || book.fen !== fen) return;
+    if (!humanSimulation && (!book || book.fen !== fen)) return;
     // Load the model and sampling settings before starting a checked reply.
-    if (opponent.practiceMode !== "raw" && !botInfo) return;
+    if (!botInfo) return;
     if (opponent.personalOnly && (!botInfo?.bot?.personal || !botInfo.modelUrl)) {
       setStatus("The personal model is unavailable. Change setup to retry or explicitly choose a stand-in.");
       return;
@@ -178,7 +186,15 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
     const go = async () => {
       const stale = () => cancelled || fenNow.current !== fen;
       try {
-        if (opponent.practiceMode !== "raw") {
+        if (humanSimulation) {
+          if (!modelUrl) throw new Error("The opponent model is not ready yet.");
+          const choice = await humanReply(modelUrl, game, { temperature, ratings });
+          if (stale()) return;
+          if (!push(choice.move.lan, "bot")) throw new Error("The reply is no longer legal.");
+          setStatus(`${modelLabel} played ${choice.move.san} (${Math.round(choice.probability * 100)}% before temperature scaling). Human simulation: no opening override or Stockfish correction.`);
+          return;
+        }
+        if (book) {
           const calibration = opponent.practiceMode === "calibrated" ? modelCalibration(botInfo) : undefined;
           if (opponent.practiceMode === "calibrated" && !calibration) throw new Error("The opponent calibration is not ready.");
           let preferences = book.moves.map((m) => ({ uci: m.uci, p: m.count / Math.max(1, book.total) }));
@@ -186,7 +202,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
           const fromBook = !calibration && preferences.length > 0;
           if (!fromBook) {
             if (!modelUrl) throw new Error("The opponent model is not ready yet.");
-            const prediction = await predict(modelUrl, game);
+            const prediction = await predict(modelUrl, game, ratings);
             if (stale()) return;
             preferences = prediction.moves.map((m) => ({ uci: uciOf(m.move), p: m.p }));
           }
@@ -203,37 +219,18 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
           setStatus(`${source}: ${choice.san}.${choice.depth ? ` Search depth ${choice.depth}.` : ""} This is a guided rehearsal, not an exact copy of ${opponent.username}.`);
           return;
         }
-        const pick = sampleBook(book.moves);
-        if (pick) {
-          await new Promise((r) => setTimeout(r, 350));
-          if (stale()) return;
-          push(pick.uci, "book");
-          setStatus(`${opponent.username} played ${pick.san} here in ${pick.count} of ${book.total} games.`);
-          return;
-        }
-        if (modelUrl) {
-          try {
-            const pred = await predict(modelUrl, game);
-            const pickBot = sample(pred.moves, temperature, 8);
-            await new Promise((r) => setTimeout(r, 250));
-            if (stale()) return;
-            push(uciOf(pickBot.move), "bot");
-            setStatus(`Out of ${opponent.username}'s games: ${modelLabel} played ${pickBot.move.san} (${Math.round(pickBot.p * 100)}% likely).`);
-            return;
-          } catch {
-            // Report the failure without substituting another player.
-          }
-        }
         if (!stale()) setStatus("The move-prediction model could not reply. Change setup to retry. No engine move was substituted.");
       } catch {
-        if (!stale()) setStatus("The opponent could not verify a reply. Retry the move or change setup to use raw imitation. No unchecked move was played.");
+        if (!stale()) setStatus(humanSimulation
+          ? "The human model could not reply. Retry or change setup. No engine move was substituted."
+          : "The opponent could not verify a reply. Retry the move or change setup to use human simulation. No unchecked move was played.");
       } finally {
         if (!cancelled) setThinking(false);
       }
     };
     void go();
     return () => { cancelled = true; ctl.abort(); };
-  }, [mode, opponent, atEnd, gameOver, turn, book, fen, push, modelUrl, game, temperature, modelLabel, botInfo, replyAttempt]);
+  }, [mode, opponent, atEnd, gameOver, turn, book, fen, push, modelUrl, game, temperature, modelLabel, botInfo, replyAttempt, humanSimulation, ratings]);
 
   const canMove = (color: "white" | "black") => {
     if (mode === "analyse") return true;
@@ -444,7 +441,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             ) : undefined}>
               {humanPred ? (
                 <>
-                  <WDLBar wdl={humanPred.wdl} turn={turn} />
+                  {botInfo?.baseModel !== "maia3-5m" && <WDLBar wdl={humanPred.wdl} turn={turn} />}
                   <ul className="mt-2 space-y-0.5">
                     {humanPred.moves.slice(0, 4).map((m) => (
                       <li key={uciOf(m.move)} className="flex items-center gap-2">
@@ -454,7 +451,9 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-2 text-xs text-faint">Moves this kind of player tends to choose, and how games from here usually end. Not the engine&apos;s opinion.</p>
+                  <p className="mt-2 text-xs text-faint">{botInfo?.baseModel === "maia3-5m"
+                    ? "Learned move probabilities. Outcome predictions are hidden because personal-model outcomes have not been calibrated."
+                    : "Moves this kind of player tends to choose, and how games from here usually end. Not the engine's opinion."}</p>
                 </>
               ) : !gameOver && <p className="text-muted">Loading model…</p>}
             </Panel>

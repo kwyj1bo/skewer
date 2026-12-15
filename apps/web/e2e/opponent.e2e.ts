@@ -37,6 +37,8 @@ for (const platform of ["Lichess", "Chess.com"]) {
     await page.getByRole("radio", { name: "I have Black" }).click();
     await expect(page.getByText("Personal model training", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Play as black" })).toBeDisabled();
+    await page.getByRole("combobox", { name: "Human model", exact: true }).selectOption("resnet");
+    await page.getByRole("combobox", { name: "Playing style", exact: true }).selectOption("prepared");
     await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
     await page.getByRole("button", { name: "Play as black" }).click();
     await expect(page.getByText("You have black. PreparedPlayer has white. Engine hints start off. Tactical checks on.")).toBeVisible();
@@ -79,14 +81,20 @@ test("switching to analysis cancels an opponent reply already in flight", async 
     else if (url.includes("/bot")) body = { baseModel: "base-1500", job: { status: "running", kind: "ml.bot" } };
     await route.fulfill({ json: body });
   });
+  await page.route("**/models/base-1500.onnx", async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await route.fulfill({ response });
+  });
   await page.goto(`/play?scout=${scoutId}&color=black`);
+  await page.getByRole("combobox", { name: "Human model", exact: true }).selectOption("resnet");
   await page.getByRole("combobox", { name: "Playing style", exact: true }).selectOption("raw");
   await expect(page.getByRole("button", { name: "Play as black" })).toBeDisabled();
-    await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
-    await page.getByRole("button", { name: "Play as black" }).click();
+  await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
+  await page.getByRole("button", { name: "Play as black" }).click();
   await expect(page.getByText("PreparedPlayer is thinking…")).toBeVisible();
   await page.getByRole("button", { name: "Analyse", exact: true }).click();
-  // The historical reply waits 350ms before it plays. Let that pending reply resolve.
+  // Let a pending neural reply resolve after switching to analysis.
   await page.waitForTimeout(500);
   await expect(page.getByRole("button", { name: "e4", exact: true })).toHaveCount(1);
   await expect(page.getByText("1.", { exact: true })).toHaveCount(0);

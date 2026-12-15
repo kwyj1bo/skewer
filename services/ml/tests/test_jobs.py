@@ -49,3 +49,18 @@ def test_claim_success_retry_and_dead(dsn):
         assert status(conn, b)[:2] == ("dead", 2)  # retried once, then dead
         assert status(conn, c)[0] == "dead" and "no such player" in status(conn, c)[2]
         assert status(conn, other)[0] == "queued"
+
+
+def test_replaced_claim_cannot_complete_the_new_workers_job(dsn):
+    def replaced(job):
+        with psycopg.connect(dsn) as other:
+            other.execute("UPDATE jobs SET claim=gen_random_uuid(),locked_by='replacement' WHERE id=%s", (job.id,))
+
+    runner = Runner(dsn, {"ml.test": replaced}, lease_seconds=30)
+    with psycopg.connect(dsn) as conn:
+        job_id = enqueue(conn, "ml.test")
+        conn.commit()
+        claimed = runner.claim(conn)
+        runner.execute(conn, claimed)
+        assert status(conn, job_id)[0] == "running"
+        assert conn.execute("SELECT locked_by FROM jobs WHERE id=%s", (job_id,)).fetchone()[0] == "replacement"

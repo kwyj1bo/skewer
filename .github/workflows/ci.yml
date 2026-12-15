@@ -93,7 +93,27 @@ jobs:
           cache-dependency-glob: services/ml/uv.lock
       - run: uv sync --frozen
       - run: uv run --group dev ruff check skewer_ml tests
+      - name: Provision the pinned Maia-3 checkpoint for inference tests
+        run: uv run python -m skewer_ml.maia_provision
       - run: uv run --group dev pytest -q
+        env:
+          MAIA3_CHECKPOINT: runs/maia3/maia3-5m.pt
+      - name: Export Maia-3 for browser integration
+        run: uv run python -m skewer_ml.maia_browser_fixture --checkpoint runs/maia3/maia3-5m.pt --out runs/maia3/browser
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install browser test dependencies
+        working-directory: apps/web
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Maia-3 browser inference without Stockfish
+        working-directory: apps/web
+        run: npx playwright test e2e/maia.e2e.ts
+        env:
+          MAIA3_ONNX: ${{ github.workspace }}/services/ml/runs/maia3/browser/generic.onnx
+          MAIA3_METRICS: ${{ github.workspace }}/services/ml/runs/maia3/browser/metrics.json
 
   assistant:
     runs-on: ubuntu-latest

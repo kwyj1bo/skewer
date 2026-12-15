@@ -62,12 +62,21 @@ func (s *Server) playerFromPath(w http.ResponseWriter, r *http.Request) (store.P
 // handleGetBot says which model to play against: the player's own bot if
 // one is trained, otherwise the base model for their rating.
 func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
+	family, valid := botFamily(w, r)
+	if !valid {
+		return
+	}
 	p, ok := s.playerFromPath(w, r)
 	if !ok {
 		return
 	}
 	out := map[string]any{"baseModel": BaseModelFor(p.Platform, p.Ratings, r.URL.Query().Get("timeClass")), "engineVersion": s.engines.Version()}
-	if b, err := s.store.LatestBot(r.Context(), p.ID, r.URL.Query().Get("timeClass")); err == nil {
+	if family == "maia3" {
+		out["baseModel"] = "maia3-5m"
+	}
+	out["modelFamily"] = family
+	out["available"] = family != "maia3" || s.cfg.Maia3Enabled
+	if b, err := s.store.LatestBotForFamily(r.Context(), p.ID, r.URL.Query().Get("timeClass"), family); err == nil {
 		out["bot"] = b
 		out["modelUrl"] = fmt.Sprintf("/api/bots/%d.onnx", b.ID)
 		if j, err := s.store.LatestCalibrationJob(r.Context(), b.ID); err == nil {
@@ -78,9 +87,9 @@ func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
 	if coverageErr == nil {
 		out["coverage"] = coverage
 	}
-	if j, err := s.store.LatestBotJob(r.Context(), p.ID, r.URL.Query().Get("timeClass")); err == nil {
+	if j, err := s.store.LatestBotJobForFamily(r.Context(), p.ID, r.URL.Query().Get("timeClass"), family); err == nil {
 		out["job"] = j
-		if (j.Status == "queued" || j.Status == "running") && !(j.Kind == "bot.fetch" && j.FullHistory) {
+		if family == "resnet" && (j.Status == "queued" || j.Status == "running") && !(j.Kind == "bot.fetch" && j.FullHistory) {
 			tc := r.URL.Query().Get("timeClass")
 			moves, _ := s.store.TrainingMoves(r.Context(), p.ID, tc)
 			out["etaSeconds"] = int(botETA(j, p.Platform, moves, s.cfg.BotTrainGames, time.Now()).Seconds())
@@ -94,6 +103,14 @@ func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
 
 // handleTrainBot queues training of a personal bot (deduplicated per player).
 func (s *Server) handleTrainBot(w http.ResponseWriter, r *http.Request) {
+	family, valid := botFamily(w, r)
+	if !valid {
+		return
+	}
+	if family == "maia3" && !s.cfg.Maia3Enabled {
+		writeError(w, http.StatusServiceUnavailable, "Maia-3 is not enabled. Configure its checkpoint and review docs/maia3.md before enabling MAIA3_ENABLED.")
+		return
+	}
 	p, ok := s.playerFromPath(w, r)
 	if !ok {
 		return
@@ -123,13 +140,25 @@ func (s *Server) handleTrainBot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Download their games first (bot.fetch), which then queues training (ml.bot).
-	id, err := queue.Enqueue(r.Context(), s.store.Pool, scout.KindBotFetch, scout.BotPayload{PlayerID: p.ID, TimeClass: tc, FullHistory: full},
-		queue.Options{Priority: 60, DedupeKey: fmt.Sprintf("%s:%d:%s:%t", scout.KindBotFetch, p.ID, tc, full), MaxAttempts: 3})
+	id, err := queue.Enqueue(r.Context(), s.store.Pool, scout.KindBotFetch, scout.BotPayload{PlayerID: p.ID, TimeClass: tc, FullHistory: full, ModelFamily: family},
+		queue.Options{Priority: 60, DedupeKey: fmt.Sprintf("%s:%d:%s:%t:%s", scout.KindBotFetch, p.ID, tc, full, family), MaxAttempts: 3})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Could not queue training.")
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"queued": id != 0, "status": "queued"})
+}
+
+func botFamily(w http.ResponseWriter, r *http.Request) (string, bool) {
+	family := r.URL.Query().Get("modelFamily")
+	if family == "" {
+		family = "resnet"
+	}
+	if family != "resnet" && family != "maia3" {
+		writeError(w, http.StatusBadRequest, "bad modelFamily")
+		return "", false
+	}
+	return family, true
 }
 
 // handleBotModel serves a bot's ONNX file. Models never change once stored,
@@ -138,6 +167,15 @@ func (s *Server) handleBotModel(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(strings.TrimSuffix(r.PathValue("id"), ".onnx"), 10, 64)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad model id")
+		return
+	}
+	maia, familyErr := s.store.IsMaiaBot(r.Context(), id)
+	if familyErr == nil && maia && !s.cfg.Maia3Enabled {
+		writeError(w, http.StatusServiceUnavailable, "Maia-3 model serving is disabled.")
+		return
+	}
+	if familyErr != nil && !errors.Is(familyErr, store.ErrNotFound) {
+		writeError(w, http.StatusInternalServerError, "Could not load the model family.")
 		return
 	}
 	blob, sha, err := s.store.BotModel(r.Context(), id)

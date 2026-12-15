@@ -30,10 +30,10 @@ export const api = {
     if (scoutId) q.set("scout", scoutId);
     return call<{ total: number; moves: BookMove[] }>(`/api/players/${playerId}/moves?${q}`);
   },
-  bot: (playerId: number, timeClass?: string) =>
-    call<BotInfo>(`/api/players/${playerId}/bot${timeClass && timeClass !== "all" ? `?timeClass=${timeClass}` : ""}`),
-  trainBot: (playerId: number, timeClass?: string, fullHistory = true) => {
-    const query = new URLSearchParams({ fullHistory: String(fullHistory) });
+  bot: (playerId: number, timeClass = "all", modelFamily: "resnet" | "maia3" = "resnet") =>
+    call<BotInfo>(`/api/players/${playerId}/bot?${new URLSearchParams({ timeClass, modelFamily })}`),
+  trainBot: (playerId: number, timeClass?: string, fullHistory = true, modelFamily: "resnet" | "maia3" = "resnet") => {
+    const query = new URLSearchParams({ fullHistory: String(fullHistory), modelFamily });
     if (timeClass && timeClass !== "all") query.set("timeClass", timeClass);
     return call<{ queued: boolean }>(`/api/players/${playerId}/bot?${query}`, { method: "POST" });
   },

@@ -13,7 +13,7 @@ test("a preferred book move cannot stalemate a winning practice game", async ({ 
     else if (url.endsWith("/api/analyse")) body = { lines: [{ move: "g4g3", san: "Qg3", cp: -1800, pv: ["g4g3"], pvSan: ["Qg3"], depth: 20 }] };
     await route.fulfill({ json: body });
   });
-  await page.goto(`/board?${new URLSearchParams({ player: "1", name: "M4rpheus", color: "black", fen: before })}`);
+  await page.goto(`/board?${new URLSearchParams({ mode: "prepared", player: "1", name: "M4rpheus", color: "black", fen: before })}`);
   await expect(page.getByText("50.", { exact: true })).toBeVisible();
   await expect(page.getByText("Stalemate.", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Checkmate. Black wins.", { exact: true })).toBeVisible();
@@ -40,7 +40,7 @@ test("checked practice pauses on engine failure and can retry the same move", as
     }
     await route.fulfill({ json: body });
   });
-  await page.goto("/board?player=1&name=M4rpheus&color=white");
+  await page.goto("/board?player=1&name=M4rpheus&color=white&mode=prepared");
   await expect(page.getByText(/No unchecked move was played/)).toBeVisible();
   await expect(page.getByText("1.", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Retry opponent move" }).click();

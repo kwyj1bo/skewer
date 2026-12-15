@@ -34,6 +34,7 @@ test("coach sends an ephemeral key and the exact last-move position", async ({ p
     });
   });
   await page.goto(`/play?scout=${scoutId}`);
+  await page.getByRole("combobox", { name: "Human model", exact: true }).selectOption("resnet");
   await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
   await page.getByRole("button", { name: "Play as white" }).click();
   await page.getByRole("button", { name: "Connect AI", exact: true }).click();
@@ -55,6 +56,7 @@ test("coach sends an ephemeral key and the exact last-move position", async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("practice-coach.png"), fullPage: true });
   await page.reload();
+  await page.getByRole("combobox", { name: "Human model", exact: true }).selectOption("resnet");
   await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
   await page.getByRole("button", { name: "Play as white" }).click();
   await expect(page.getByRole("button", { name: "Connect AI", exact: true })).toBeVisible();
@@ -70,6 +72,7 @@ test("training requests full public history with the selected time control", asy
   await page.goto(`/play?scout=${scoutId}`);
   await page.getByRole("button", { name: "Train on full public history", exact: true }).click();
   expect(trainingUrl).toContain("fullHistory=true");
+  expect(trainingUrl).toContain("modelFamily=maia3");
   expect(trainingUrl).toContain("timeClass=rapid");
   await expect(page.getByRole("button", { name: "Play as white" })).toBeDisabled();
 });
@@ -91,6 +94,7 @@ test("completed full training revokes a previous stand-in choice and refuses eng
   } }));
   await page.goto(`/play?scout=${scoutId}&color=black`);
   await expect(page.getByText("Partial personal model", { exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Human model", exact: true }).selectOption("resnet");
   await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
   full = true;
   await page.clock.fastForward(5500);

@@ -11,7 +11,7 @@ const calibration = {
 };
 
 for (const platform of ["lichess", "chesscom"]) {
-  test(`${platform}: an existing username automatically calibrates before matched practice`, async ({ page }) => {
+  test(`${platform}: explicit guided ResNet practice calibrates before play`, async ({ page }) => {
     const username = platform === "lichess" ? "NewLichessOpponent" : "NewChessComOpponent";
     let requested = false;
     let calibrationUrl = "";
@@ -38,7 +38,9 @@ for (const platform of ["lichess", "chesscom"]) {
       await route.fulfill({ json: body });
     });
     await page.goto(`/play?scout=${scoutId}&color=black`);
-    await expect(page.getByRole("combobox", { name: "Playing style", exact: true })).toHaveValue("calibrated");
+    await page.getByRole("combobox", { name: "Human model", exact: true }).selectOption("resnet");
+    await expect(page.getByRole("combobox", { name: "Playing style", exact: true })).toHaveValue("human");
+    await page.getByRole("combobox", { name: "Playing style", exact: true }).selectOption("calibrated");
     await expect(page.getByRole("button", { name: "Play as black" })).toBeDisabled();
     await expect(page.getByText("Opponent calibration ready", { exact: true })).toBeVisible({ timeout: 12000 });
     expect(calibrationUrl).toContain("/api/players/23/bot/calibrate?timeClass=rapid");
@@ -71,6 +73,8 @@ test("a stand-in game keeps its model and admission after background training fi
     await route.fulfill({ json: body });
   });
   await page.goto(`/play?scout=${scoutId}&color=black`);
+  await page.getByRole("combobox", { name: "Human model", exact: true }).selectOption("resnet");
+  await page.getByRole("combobox", { name: "Playing style", exact: true }).selectOption("prepared");
   await page.getByRole("checkbox", { name: /Practise with a general model/ }).check();
   await page.getByRole("button", { name: "Play as black" }).click();
   await expect(page.getByRole("button", { name: "e4", exact: true })).toBeVisible();

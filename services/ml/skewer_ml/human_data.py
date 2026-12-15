@@ -23,6 +23,7 @@ class HumanGame:
     time_class: str
     time_control: str
     clocks: tuple[int | None, ...] = ()
+    result: str = "1/2-1/2"
 
     @property
     def fingerprint(self) -> str:
@@ -39,6 +40,7 @@ class HumanPosition:
     opponent_elo: int
     phase: str
     clock_cs: int | None
+    outcome: int = 1
 
     @property
     def key(self) -> str:
@@ -51,7 +53,7 @@ def load_games(conn: psycopg.Connection, player_id: int, time_class: str) -> lis
         raise ValueError("invalid time class")
     records = conn.execute(
         """SELECT g.id,g.played_at,g.moves_san,g.white_id,g.white_rating,g.black_rating,
-                  g.time_class,g.time_control,p.platform
+                  g.time_class,g.time_control,p.platform,g.result
            FROM games g JOIN players p ON p.id=%s
            WHERE (g.white_id=%s OR g.black_id=%s) AND (%s='all' OR g.time_class=%s)
            ORDER BY g.played_at,g.id""", (player_id, player_id, player_id, time_class, time_class),
@@ -65,7 +67,7 @@ def load_games(conn: psycopg.Connection, player_id: int, time_class: str) -> lis
         ):
             clocks[game_id] = tuple(values)
     games = []
-    for gid, played_at, sans, white_id, white_elo, black_elo, tc, control, platform in records:
+    for gid, played_at, sans, white_id, white_elo, black_elo, tc, control, platform, result in records:
         board, moves = chess.Board(), []
         try:
             for san in sans.split():
@@ -83,7 +85,7 @@ def load_games(conn: psycopg.Connection, player_id: int, time_class: str) -> lis
         if own <= 0 or other <= 0:
             continue
         games.append(HumanGame(gid, played_at, tuple(moves), color, own + shift, other + shift,
-                               tc, control, clocks.get(gid, ())))
+                               tc, control, clocks.get(gid, ()), result))
     return deduplicate(games)
 
 
@@ -124,8 +126,10 @@ def positions(games: list[HumanGame]) -> list[HumanPosition]:
                     raise ValueError("illegal game move")
                 if board.turn == game.color and not board.is_game_over():
                     clock = game.clocks[ply - 1] if len(game.clocks) >= ply else None
-                    current.append(HumanPosition(game.id, ply, board.copy(), move, game.self_elo,
-                                                 game.opponent_elo, phase_of(board, ply), clock))
+                    result = {"1-0": 1, "0-1": -1}.get(game.result, 0)
+                    current.append(HumanPosition(game.id, ply, board.copy(stack=7), move, game.self_elo,
+                                                 game.opponent_elo, phase_of(board, ply), clock,
+                                                 (result if game.color else -result) + 1))
                 board.push(move)
         except ValueError:
             continue

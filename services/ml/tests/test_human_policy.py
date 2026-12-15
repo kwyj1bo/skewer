@@ -64,7 +64,15 @@ def test_bad_predictions_fail_transparently(values):
         probabilities(np.array(values))
 
 
-def test_official_checkpoint_parity():
+@pytest.mark.parametrize("initial,moves", [
+    (chess.STARTING_FEN, []),
+    (chess.STARTING_FEN, ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"]),
+    ("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1", []),
+    ("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1", []),
+    ("4k3/P7/8/8/8/8/8/4K3 w - - 0 1", []),
+    ("4k3/8/8/8/8/8/p7/4K3 b - - 0 1", []),
+])
+def test_official_checkpoint_parity(initial, moves):
     checkpoint = os.environ.get("MAIA3_CHECKPOINT")
     if not checkpoint:
         pytest.skip("set MAIA3_CHECKPOINT for real upstream parity")
@@ -72,8 +80,8 @@ def test_official_checkpoint_parity():
     engine = Maia3UCIEngine(policy.cfg)
     engine.model = policy.model
     engine.temperature = 0
-    board = chess.Board()
-    for uci in ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"]:
+    board = chess.Board(initial)
+    for uci in moves:
         board.push_uci(uci)
     engine.board = board
     history = deque()

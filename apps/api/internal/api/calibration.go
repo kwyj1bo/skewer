@@ -16,6 +16,14 @@ const KindCalibrate = "ml.calibrate"
 
 // handleCalibrateBot upgrades an existing model without importing or fitting it again.
 func (s *Server) handleCalibrateBot(w http.ResponseWriter, r *http.Request) {
+	family, valid := botFamily(w, r)
+	if !valid {
+		return
+	}
+	if family == "maia3" {
+		writeError(w, http.StatusConflict, "Maia-3 uses held-out probability calibration, not Stockfish move correction.")
+		return
+	}
 	p, ok := s.playerFromPath(w, r)
 	if !ok {
 		return
@@ -28,7 +36,7 @@ func (s *Server) handleCalibrateBot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad timeClass")
 		return
 	}
-	b, err := s.store.LatestBot(r.Context(), p.ID, tc)
+	b, err := s.store.LatestBotForFamily(r.Context(), p.ID, tc, family)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusConflict, "Train an opponent model before calibration.")
 		return

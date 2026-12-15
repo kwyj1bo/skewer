@@ -15,6 +15,7 @@ import torch
 from .bot import handle_bot
 from .calibrate import handle_calibrate
 from .jobs import Runner
+from .maia_bot import handle_maia_bot
 from .patterns import handle_patterns
 
 
@@ -36,7 +37,19 @@ def main() -> None:
     torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "4")))
     dsn = os.environ.get("DATABASE_URL", "postgres://skewer:skewer@localhost:5432/skewer")
     models = os.environ.get("MODELS_DIR", "models")
-    handlers = {"ml.bot": handle_bot(dsn, models), "ml.calibrate": handle_calibrate(dsn)}
+    resnet, maia = handle_bot(dsn, models), handle_maia_bot(dsn)
+
+    def train_bot(job):
+        family = job.payload.get("modelFamily", "resnet")
+        if family == "maia3":
+            maia(job)
+        elif family == "resnet":
+            resnet(job)
+        else:
+            from .jobs import Permanent
+            raise Permanent("unknown modelFamily")
+
+    handlers = {"ml.bot": train_bot, "ml.calibrate": handle_calibrate(dsn)}
     themes = os.path.join(models, "themes-v1.pt")
     if os.path.exists(themes):
         handlers["ml.patterns"] = handle_patterns(dsn, themes)

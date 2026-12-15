@@ -24,6 +24,7 @@ def evaluate(policy, rows, familiar=None, temperature=1.0, batch_size=32) -> dic
     groups = {"all": [], "opening": [], "middlegame": [], "endgame": [],
               "familiar_opening": [], "unfamiliar_opening": []}
     timings = []
+    by_game = {}
     opening_actual, opening_predicted = {}, {}
     for at in range(0, len(rows), batch_size):
         chunk = rows[at:at + batch_size]
@@ -38,13 +39,16 @@ def evaluate(policy, rows, familiar=None, temperature=1.0, batch_size=32) -> dic
             result = (int(rank[0] == target), int(target in rank[:3]), int(target in rank[:5]),
                       -float(np.log(max(float(probs[target]), 1e-30))), float(probs[rank[0]]))
             groups["all"].append(result)
+            by_game.setdefault(row.game_id, []).append(result)
             groups[row.phase].append(result)
             if row.phase == "opening":
                 key = "familiar_opening" if row.key in (familiar or set()) else "unfamiliar_opening"
                 groups[key].append(result)
-                actual, predicted = row.played.uci(), legal[int(rank[0])].uci()
+                actual = f"{row.key}|{row.played.uci()}"
                 opening_actual[actual] = opening_actual.get(actual, 0) + 1
-                opening_predicted[predicted] = opening_predicted.get(predicted, 0) + 1
+                for move, probability in zip(legal, probs, strict=True):
+                    predicted = f"{row.key}|{move.uci()}"
+                    opening_predicted[predicted] = opening_predicted.get(predicted, 0) + float(probability)
     # Warm up first, then measure single-position requests separately from throughput.
     policy.logits(rows[:1])
     single = []
@@ -57,6 +61,7 @@ def evaluate(policy, rows, familiar=None, temperature=1.0, batch_size=32) -> dic
             "latency": {"singleP50Ms": float(np.median(single)), "singleP95Ms": float(np.percentile(single, 95)),
                         "batchSize": batch_size, "throughputPositionsPerSecond": len(rows) * 1000 / sum(timings)},
             "openingMoveDistributionTV": total_variation(opening_actual, opening_predicted),
+            "gameBootstrap95": bootstrap_games(by_game),
             "peakProcessRssBytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if platform.system() == "Darwin" else 1024)}
 
 
@@ -78,6 +83,17 @@ def total_variation(actual, predicted):
     if not n:
         return None
     return sum(abs(actual.get(key, 0) - predicted.get(key, 0)) for key in actual.keys() | predicted.keys()) / (2 * n)
+
+
+def bootstrap_games(by_game):
+    groups = list(by_game.values())
+    rng = np.random.default_rng(7)
+    scores = []
+    for _ in range(300):
+        values = np.concatenate([groups[i] for i in rng.integers(0, len(groups), len(groups))])
+        scores.append([values[:, 0].mean(), values[:, 3].mean()])
+    intervals = np.percentile(scores, [2.5, 97.5], axis=0)
+    return {"top1": intervals[:, 0].tolist(), "nll": intervals[:, 1].tolist(), "replicates": 300, "seed": 7}
 
 
 def main() -> None:

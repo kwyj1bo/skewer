@@ -41,6 +41,7 @@ type Config struct {
 
 	MaxGamesPerScout int
 	BotTrainGames    int
+	Maia3Enabled     bool
 	MaxQueuedJobs    int // load shedding threshold
 
 	RateAnonPerMin float64
@@ -88,6 +89,7 @@ func Load() (Config, error) {
 		UserAgent:       env("USER_AGENT", "skewer-scout/2.0 (+https://github.com/kwyj1bo/skewer)"),
 		PublicURL:       strings.TrimRight(env("PUBLIC_URL", "http://localhost:3000"), "/"),
 		LichessClientID: env("LICHESS_CLIENT_ID", "skewer-scout"),
+		Maia3Enabled:    env("MAIA3_ENABLED", "false") == "true",
 	}
 	var err error
 	ints := []struct {

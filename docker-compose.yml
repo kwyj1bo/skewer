@@ -24,6 +24,7 @@ services:
       PUBLIC_URL: http://localhost:3000
       TRUST_PROXY: "true"
       INTERACTIVE_ENGINES: "2"
+      MAIA3_ENABLED: ${MAIA3_ENABLED:-false}
     ports: ["127.0.0.1:8088:8080"]
     depends_on:
       db: { condition: service_healthy }
@@ -44,6 +45,11 @@ services:
     build: ./services/ml
     environment:
       DATABASE_URL: postgres://skewer:skewer@db:5432/skewer
+      MAIA3_CHECKPOINT: /checkpoints/maia3-5m.pt
+      MAIA3_STRATEGY: ${MAIA3_STRATEGY:-last2}
+      MAIA3_EPOCHS: ${MAIA3_EPOCHS:-6}
+    volumes:
+      - ${MAIA3_MODEL_DIR:-./services/ml/runs/maia3}:/checkpoints:ro
     depends_on:
       db: { condition: service_healthy }
 
