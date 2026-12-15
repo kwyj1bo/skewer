@@ -56,7 +56,7 @@
 - Go formatting, vet, the full race suite, and generated opening checks passed. Frontend types, lint, and production build passed. Both Python lint suites passed. Docker Compose configuration passed.
 - The deterministic assistant golden evaluation passed all 25 questions. It tests tool plumbing, not live language-model quality.
 - Upstream checkpoint provisioning and checksum verification passed. Export warnings concern the legacy ONNX tracer. Shape and numerical parity tests passed despite those warnings.
-- Remote CI is pending the authorized push.
+- All four remote CI jobs passed for implementation revision `9299f2d`: backend, frontend, ML, and assistant. The [verified run](https://github.com/kwyj1bo/skewer/actions/runs/49480322946) includes real Maia-3 browser inference.
 - No large corpus download, paid training, cloud provisioning, or model artifact publication occurred.
 
 ## Remaining limits
