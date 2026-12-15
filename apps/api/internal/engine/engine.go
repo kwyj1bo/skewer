@@ -186,6 +186,7 @@ func (p *process) analyse(ctx context.Context, fen string, lim Limits) ([]Line, 
 	p.send(goCmd)
 
 	best := map[int]Line{}
+	byMove := map[string]Line{}
 	stopped := false
 	for {
 		select {
@@ -194,7 +195,7 @@ func (p *process) analyse(ctx context.Context, fen string, lim Limits) ([]Line, 
 				if lim.Nodes > 0 && stopped {
 					return nil, errors.New("calibration search interrupted before completion")
 				}
-				out := collect(best, mpv)
+				out := completeLines(best, byMove, mpv)
 				if len(out) == 0 {
 					// No info lines (e.g. mate or stalemate on the board).
 					f := strings.Fields(l)
@@ -209,6 +210,7 @@ func (p *process) analyse(ctx context.Context, fen string, lim Limits) ([]Line, 
 			}
 			if idx, ln, ok := parseInfo(l, whiteToMove); ok {
 				best[idx] = ln
+				byMove[ln.Move] = ln
 			}
 		case <-p.done:
 			return nil, ErrEngineDead
