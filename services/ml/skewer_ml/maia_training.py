@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -13,6 +14,8 @@ from maia3.utils import mirror_move
 
 from .human_benchmark import evaluate
 from .human_policy import MOVE_INDEX, legal_mask
+from .maia_adapters import install_adaptation
+from .maia_resume import random_states, restore_random_states, resume_identity
 
 
 @dataclass(frozen=True)
@@ -26,15 +29,18 @@ class TrainingConfig:
     seed: int = 7
 
     def validate(self) -> None:
-        if self.strategy not in {"head", "last2", "full"}:
+        if self.strategy not in {"head", "last1", "last2", "last4", "full", "lora4", "lora8", "player128"}:
             raise ValueError("unknown personalization strategy")
         if min(self.epochs, self.patience, self.batch_size) < 1:
             raise ValueError("epochs, patience and batch size must be positive")
+        if not np.isfinite(self.weight_decay) or self.weight_decay < 0:
+            raise ValueError("weight decay must be finite and nonnegative")
         if not np.isfinite(self.learning_rate) or self.learning_rate <= 0:
             raise ValueError("learning rate must be positive")
 
 
-def train_personal(policy, train, validation, config: TrainingConfig, progress=lambda value: None):
+def train_personal(policy, train, validation, config: TrainingConfig, progress=lambda value: None,
+                   resume_path: Path | None = None):
     config.validate()
     if not train or not validation or {r.game_id for r in train} & {r.game_id for r in validation}:
         raise ValueError("training and validation need nonempty, disjoint game partitions")
@@ -44,11 +50,22 @@ def train_personal(policy, train, validation, config: TrainingConfig, progress=l
     optimizer = torch.optim.AdamW(parameters, lr=config.learning_rate, weight_decay=config.weight_decay)
     base_metrics = evaluate(policy, validation)
     best_nll, best_state = base_metrics["nll"], copy.deepcopy(model.state_dict())
-    rng, history, bad = np.random.default_rng(config.seed), [], 0
+    history, bad, first_epoch = [], 0, 0
+    identity = resume_identity(policy, train, validation, config) if resume_path is not None else None
+    if resume_path is not None and resume_path.exists():
+        saved = torch.load(resume_path, map_location=policy.cfg.device, weights_only=True)
+        if saved["identity"] != identity:
+            raise ValueError("resume checkpoint does not match configuration or dataset")
+        model.load_state_dict(saved["model"])
+        optimizer.load_state_dict(saved["optimizer"])
+        best_state, best_nll = saved["best_state"], saved["best_nll"]
+        base_metrics, history, bad = saved["base"], saved["history"], saved["bad"]
+        first_epoch = config.epochs if saved["completed"] else saved["epoch"] + 1
+        restore_random_states(saved["rng"])
     started = time.perf_counter()
-    for epoch in range(config.epochs):
+    for epoch in range(first_epoch, config.epochs):
         model.train()
-        order = rng.permutation(len(train))
+        order = np.random.default_rng(config.seed + epoch).permutation(len(train))
         for at in range(0, len(order), config.batch_size):
             rows = [train[i] for i in order[at:at + config.batch_size]]
             logits = model(*policy.inputs(rows))[0]
@@ -70,8 +87,17 @@ def train_personal(policy, train, validation, config: TrainingConfig, progress=l
             best_nll, best_state, bad = metrics["nll"], copy.deepcopy(model.state_dict()), 0
         else:
             bad += 1
-            if bad >= config.patience:
-                break
+        if resume_path is not None:
+            resume_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = resume_path.with_suffix(".tmp")
+            torch.save({"identity": identity, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                        "best_state": best_state, "best_nll": best_nll, "base": base_metrics,
+                        "history": history, "bad": bad, "epoch": epoch,
+                        "completed": bad >= config.patience or epoch + 1 >= config.epochs,
+                        "rng": random_states(policy.cfg.device)}, temporary)
+            temporary.replace(resume_path)
+        if bad >= config.patience:
+            break
     model.load_state_dict(best_state)
     model.eval()
     # A generic checkpoint stays explicitly generic when adaptation does not improve validation NLL.
@@ -82,10 +108,13 @@ def train_personal(policy, train, validation, config: TrainingConfig, progress=l
 
 
 def trainable_parameters(model, strategy: str):
+    if strategy in {"lora4", "lora8", "player128"}:
+        return install_adaptation(model, strategy)
     prefixes = ("proj_sq_from", "proj_sq_to", "promo_bias_proj")
-    if strategy == "last2":
-        n = len(model.transformer.layers)
-        prefixes += (f"transformer.layers.{n - 2}.", f"transformer.layers.{n - 1}.", "transformer.norm.")
+    if strategy.startswith("last"):
+        n, count = len(model.transformer.layers), int(strategy[4:])
+        prefixes += tuple(f"transformer.layers.{i}." for i in range(max(0, n - count), n))
+        prefixes += ("transformer.norm.",)
     for name, parameter in model.named_parameters():
         parameter.requires_grad = strategy == "full" or name.startswith(prefixes)
     return [parameter for parameter in model.parameters() if parameter.requires_grad]
