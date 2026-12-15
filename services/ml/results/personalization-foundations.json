@@ -1,0 +1,319 @@
+{
+  "dataset": "runs/personalization/study-v2/1087-blitz/validation.json",
+  "partition": "development validation only",
+  "validationGames": 30,
+  "probabilityPositions": 100,
+  "hardware": "arm64",
+  "torch": "2.15.0",
+  "onnxruntime": "1.32.0",
+  "cpuThreads": 2,
+  "timingLimit": "concurrent local workload, not isolated hardware performance",
+  "models": {
+    "maia3-5m": {
+      "checkpointBytes": 20968049,
+      "checkpointSha256": "ba14208b2992d85502f5fb501934abf6aaaeb355e9f3fdf90e326911f562524f",
+      "parameters": 5230084,
+      "upstreamParity": {
+        "positions": 12,
+        "maxLegalLogitDifference": 0.0,
+        "top1Agreement": 1.0,
+        "fixtures": "validation plus white/black promotions, castling, en passant"
+      },
+      "cpu": {
+        "1": {
+          "medianMilliseconds": 5.948707985226065,
+          "minMilliseconds": 5.201832973398268,
+          "repetitions": 5,
+          "positionsPerSecond": 168.10372983235243
+        },
+        "8": {
+          "medianMilliseconds": 22.03833300154656,
+          "minMilliseconds": 20.448333001695573,
+          "repetitions": 5,
+          "positionsPerSecond": 363.00386238099736
+        },
+        "scope": "model forward only, preencoded tensors, five repetitions after two warmups"
+      },
+      "mps": {
+        "1": {
+          "medianMilliseconds": 9.276333032175899,
+          "minMilliseconds": 7.790167001076043,
+          "repetitions": 5,
+          "positionsPerSecond": 107.80121806013206
+        },
+        "8": {
+          "medianMilliseconds": 9.585583989974111,
+          "minMilliseconds": 8.54000000981614,
+          "repetitions": 5,
+          "positionsPerSecond": 834.5866050902556
+        },
+        "scope": "model forward only, preencoded tensors, five repetitions after two warmups"
+      },
+      "onnx": {
+        "format": "onnx-fp32",
+        "bytes": 21133763,
+        "parityPositions": 12,
+        "maxLegalLogitError": 1.1444091796875e-05,
+        "top1Agreement": 1.0,
+        "exportSeconds": 1.034680207958445,
+        "distribution": {
+          "positions": 100,
+          "maxProbabilityDifference": 2.5033950805664062e-06,
+          "meanTotalVariation": 1.0021357800837905e-06,
+          "top1Agreement": 1.0
+        },
+        "latency": {
+          "1": {
+            "medianMilliseconds": 4.709709028247744,
+            "minMilliseconds": 4.032791999634355,
+            "repetitions": 5,
+            "positionsPerSecond": 212.3273420931594
+          },
+          "8": {
+            "medianMilliseconds": 15.102790959645063,
+            "minMilliseconds": 13.218125037383288,
+            "repetitions": 5,
+            "positionsPerSecond": 529.7034184857719
+          },
+          "scope": "ORT forward only, CPU provider, four threads"
+        }
+      },
+      "int8": {
+        "format": "onnx-dynamic-int8",
+        "bytes": 6770699,
+        "quantizationSeconds": 0.357120709028095,
+        "distribution": {
+          "positions": 100,
+          "maxProbabilityDifference": 0.027177274227142334,
+          "meanTotalVariation": 0.013256522894662339,
+          "top1Agreement": 1.0
+        },
+        "latency": {
+          "1": {
+            "medianMilliseconds": 4.355166980531067,
+            "minMilliseconds": 3.7413330283015966,
+            "repetitions": 5,
+            "positionsPerSecond": 229.61232128878342
+          },
+          "8": {
+            "medianMilliseconds": 15.1480000349693,
+            "minMilliseconds": 13.573832984548062,
+            "repetitions": 5,
+            "positionsPerSecond": 528.122523206491
+          },
+          "scope": "ORT forward only, CPU provider, four threads"
+        },
+        "adopted": false,
+        "scope": "engineering diagnostic only, no final test or browser verification"
+      },
+      "processPeakRssBytesCumulative": 848527360
+    },
+    "maia3-23m": {
+      "checkpointBytes": 91799307,
+      "checkpointSha256": "bce6cd1af5f0399ac7eed33fabb7a6a2ef6193662c2740f262bf93af7bfb3569",
+      "parameters": 22936580,
+      "upstreamParity": {
+        "positions": 12,
+        "maxLegalLogitDifference": 0.0,
+        "top1Agreement": 1.0,
+        "fixtures": "validation plus white/black promotions, castling, en passant"
+      },
+      "cpu": {
+        "1": {
+          "medianMilliseconds": 11.984541022684425,
+          "minMilliseconds": 10.94829197973013,
+          "repetitions": 5,
+          "positionsPerSecond": 83.44082581946132
+        },
+        "8": {
+          "medianMilliseconds": 45.35654099890962,
+          "minMilliseconds": 44.634042016696185,
+          "repetitions": 5,
+          "positionsPerSecond": 176.38029320164253
+        },
+        "scope": "model forward only, preencoded tensors, five repetitions after two warmups"
+      },
+      "mps": {
+        "1": {
+          "medianMilliseconds": 13.265750021673739,
+          "minMilliseconds": 11.89445797353983,
+          "repetitions": 5,
+          "positionsPerSecond": 75.38209286065154
+        },
+        "8": {
+          "medianMilliseconds": 15.961041033733636,
+          "minMilliseconds": 15.231166034936905,
+          "repetitions": 5,
+          "positionsPerSecond": 501.22043938688034
+        },
+        "scope": "model forward only, preencoded tensors, five repetitions after two warmups"
+      },
+      "onnx": {
+        "format": "onnx-fp32",
+        "bytes": 91181104,
+        "parityPositions": 12,
+        "maxLegalLogitError": 1.9073486328125e-05,
+        "top1Agreement": 1.0,
+        "exportSeconds": 1.2202021249686368,
+        "distribution": {
+          "positions": 100,
+          "maxProbabilityDifference": 4.5299530029296875e-06,
+          "meanTotalVariation": 1.5988489994356314e-06,
+          "top1Agreement": 1.0
+        },
+        "latency": {
+          "1": {
+            "medianMilliseconds": 9.870167006738484,
+            "minMilliseconds": 8.808958053123206,
+            "repetitions": 5,
+            "positionsPerSecond": 101.31540827194593
+          },
+          "8": {
+            "medianMilliseconds": 35.12825001962483,
+            "minMilliseconds": 32.008000009227544,
+            "repetitions": 5,
+            "positionsPerSecond": 227.73693524529978
+          },
+          "scope": "ORT forward only, CPU provider, four threads"
+        }
+      },
+      "int8": {
+        "format": "onnx-dynamic-int8",
+        "bytes": 25241240,
+        "quantizationSeconds": 0.5803975409944542,
+        "distribution": {
+          "positions": 100,
+          "maxProbabilityDifference": 0.03775101900100708,
+          "meanTotalVariation": 0.01528327640844509,
+          "top1Agreement": 0.99
+        },
+        "latency": {
+          "1": {
+            "medianMilliseconds": 7.982541981618851,
+            "minMilliseconds": 7.68954202067107,
+            "repetitions": 5,
+            "positionsPerSecond": 125.2733781172299
+          },
+          "8": {
+            "medianMilliseconds": 34.80324998963624,
+            "minMilliseconds": 33.50516699720174,
+            "repetitions": 5,
+            "positionsPerSecond": 229.86359039406523
+          },
+          "scope": "ORT forward only, CPU provider, four threads"
+        },
+        "adopted": false,
+        "scope": "engineering diagnostic only, no final test or browser verification"
+      },
+      "processPeakRssBytesCumulative": 1609777152
+    },
+    "maia3-79m": {
+      "checkpointBytes": 315651851,
+      "checkpointSha256": "3fc6181d5db789b45a15305732148757ae74efa3e0028e81ba335b462dac45c2",
+      "parameters": 78899716,
+      "upstreamParity": {
+        "positions": 12,
+        "maxLegalLogitDifference": 0.0,
+        "top1Agreement": 1.0,
+        "fixtures": "validation plus white/black promotions, castling, en passant"
+      },
+      "cpu": {
+        "1": {
+          "medianMilliseconds": 36.12275002524257,
+          "minMilliseconds": 33.440290950238705,
+          "repetitions": 5,
+          "positionsPerSecond": 27.683385104987863
+        },
+        "8": {
+          "medianMilliseconds": 137.51879200572148,
+          "minMilliseconds": 134.23904101364315,
+          "repetitions": 5,
+          "positionsPerSecond": 58.17386760979662
+        },
+        "scope": "model forward only, preencoded tensors, five repetitions after two warmups"
+      },
+      "mps": {
+        "1": {
+          "medianMilliseconds": 11.98454201221466,
+          "minMilliseconds": 10.466041974723339,
+          "repetitions": 5,
+          "positionsPerSecond": 83.44081892998487
+        },
+        "8": {
+          "medianMilliseconds": 48.266833007801324,
+          "minMilliseconds": 44.97804201673716,
+          "repetitions": 5,
+          "positionsPerSecond": 165.74528514657192
+        },
+        "scope": "model forward only, preencoded tensors, five repetitions after two warmups"
+      },
+      "onnx": {
+        "format": "onnx-fp32",
+        "bytes": 311883913,
+        "parityPositions": 12,
+        "maxLegalLogitError": 3.4332275390625e-05,
+        "top1Agreement": 1.0,
+        "exportSeconds": 1.8592557089868933,
+        "distribution": {
+          "positions": 100,
+          "maxProbabilityDifference": 6.854534149169922e-06,
+          "meanTotalVariation": 2.2722843567279937e-06,
+          "top1Agreement": 1.0
+        },
+        "latency": {
+          "1": {
+            "medianMilliseconds": 21.48662501713261,
+            "minMilliseconds": 18.773459014482796,
+            "repetitions": 5,
+            "positionsPerSecond": 46.54058044028033
+          },
+          "8": {
+            "medianMilliseconds": 111.06445803306997,
+            "minMilliseconds": 106.95641697384417,
+            "repetitions": 5,
+            "positionsPerSecond": 72.03024389330709
+          },
+          "scope": "ORT forward only, CPU provider, four threads"
+        }
+      },
+      "int8": {
+        "format": "onnx-dynamic-int8",
+        "bytes": 80635127,
+        "quantizationSeconds": 1.5930202919989824,
+        "distribution": {
+          "positions": 100,
+          "maxProbabilityDifference": 0.0573192834854126,
+          "meanTotalVariation": 0.020274043529061602,
+          "top1Agreement": 0.98
+        },
+        "latency": {
+          "1": {
+            "medianMilliseconds": 16.207375039812177,
+            "minMilliseconds": 15.860625018831342,
+            "repetitions": 5,
+            "positionsPerSecond": 61.70030603620737
+          },
+          "8": {
+            "medianMilliseconds": 88.22499995585531,
+            "minMilliseconds": 86.23524999711663,
+            "repetitions": 5,
+            "positionsPerSecond": 90.67724572403422
+          },
+          "scope": "ORT forward only, CPU provider, four threads"
+        },
+        "adopted": false,
+        "scope": "engineering diagnostic only, no final test or browser verification"
+      },
+      "processPeakRssBytesCumulative": 3232038912
+    }
+  },
+  "datasetSha256": "e876e24419f963725877c47224a7b34ba979c105ccd50b4ad5353c634fc8424a",
+  "selectedGameIds": [
+    1194,
+    1195,
+    1196,
+    1197,
+    1198,
+    1199
+  ]
+}

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+import json
+import re
+from dataclasses import asdict, dataclass
 from datetime import datetime
+from decimal import Decimal
 
 import chess
 import psycopg
@@ -32,6 +35,8 @@ class HumanGame:
 
 @dataclass(frozen=True)
 class HumanPosition:
+    """A human label with prediction-time metadata; clock_cs is after-move diagnostics only."""
+
     game_id: int
     ply: int
     board: chess.Board
@@ -41,6 +46,10 @@ class HumanPosition:
     phase: str
     clock_cs: int | None
     outcome: int = 1
+    time_class: str = ""
+    time_control: str = ""
+    played_at: datetime | None = None
+    pre_move_clock_cs: int | None = None
 
     @property
     def key(self) -> str:
@@ -125,11 +134,14 @@ def positions(games: list[HumanGame]) -> list[HumanPosition]:
                 if move not in board.legal_moves:
                     raise ValueError("illegal game move")
                 if board.turn == game.color and not board.is_game_over():
-                    clock = game.clocks[ply - 1] if len(game.clocks) >= ply else None
+                    # Stored clocks are after the labeled move, so they are not prediction inputs.
+                    clock = clock_after(game, ply)
                     result = {"1-0": 1, "0-1": -1}.get(game.result, 0)
                     current.append(HumanPosition(game.id, ply, board.copy(stack=7), move, game.self_elo,
                                                  game.opponent_elo, phase_of(board, ply), clock,
-                                                 (result if game.color else -result) + 1))
+                                                 (result if game.color else -result) + 1,
+                                                 game.time_class, game.time_control, game.played_at,
+                                                 clock_before(game, ply)))
                 board.push(move)
         except ValueError:
             continue
@@ -138,8 +150,30 @@ def positions(games: list[HumanGame]) -> list[HumanPosition]:
 
 
 def manifest(games: list[HumanGame]) -> dict:
-    content = "\n".join(f"{g.id}:{g.played_at.isoformat()}:{g.fingerprint}" for g in games)
-    return {"games": len(games), "sha256": hashlib.sha256(content.encode()).hexdigest(),
+    content = [{**asdict(game), "played_at": game.played_at.isoformat()} for game in games]
+    serialized = json.dumps(content, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return {"games": len(games), "sha256": hashlib.sha256(serialized.encode()).hexdigest(), "schemaVersion": 2,
             "first": games[0].played_at.isoformat() if games else None,
             "last": games[-1].played_at.isoformat() if games else None,
             "gameIds": [g.id for g in games]}
+
+
+def time_control_seconds(control: str) -> tuple[float, float] | None:
+    """Parse a single-stage base and Fischer increment; leave other controls unknown."""
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)(?:\+(\d+(?:\.\d+)?))?", control)
+    if match is None:
+        return None
+    return float(Decimal(match[1])), float(Decimal(match[2] or "0"))
+
+
+def clock_before(game: HumanGame, ply: int) -> int | None:
+    """Use the prior own post-move clock, which already includes its increment."""
+    if ply > 2:
+        return clock_after(game, ply - 2)
+    control = time_control_seconds(game.time_control)
+    return round(control[0] * 100) if control is not None else None
+
+
+def clock_after(game: HumanGame, ply: int) -> int | None:
+    value = game.clocks[ply - 1] if len(game.clocks) >= ply else None
+    return value if value is not None and value >= 0 else None

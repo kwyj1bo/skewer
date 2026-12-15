@@ -17,4 +17,4 @@ def save_snapshot(path: Path, games: list[HumanGame]) -> None:
 def load_snapshot(path: Path) -> list[HumanGame]:
     rows = json.loads(path.read_text())
     return [HumanGame(**{**row, "played_at": datetime.fromisoformat(row["played_at"]),
-                         "moves": tuple(row["moves"]), "clocks": tuple(row["clocks"])}) for row in rows]
+                         "moves": tuple(row["moves"]), "clocks": tuple(row.get("clocks", ()))}) for row in rows]

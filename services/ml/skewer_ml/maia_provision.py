@@ -1,32 +1,18 @@
-"""Download the pinned 5M research checkpoint and verify its identity."""
+"""Provision an explicitly selected, checksum-verified official Maia-3 foundation."""
 
 import argparse
-import hashlib
 from pathlib import Path
-from urllib.request import urlopen
 
-from .human_policy import OFFICIAL_SHA256, WEIGHT_REVISION
+from .maia_foundation import FOUNDATIONS
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=Path("runs/maia3/maia3-5m.pt"))
+    parser.add_argument("--model", choices=FOUNDATIONS, default="maia3-5m")
+    parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    url = f"https://huggingface.co/UofTCSSLab/Maia3-5M/resolve/{WEIGHT_REVISION}/maia3-5m.pt"
-    temporary = args.out.with_suffix(".download")
-    try:
-        with urlopen(url, timeout=120) as response, temporary.open("wb") as target:
-            while chunk := response.read(1024 * 1024):
-                target.write(chunk)
-                if target.tell() > 25_000_000:
-                    raise ValueError("checkpoint exceeds the expected 5M download size")
-        if hashlib.sha256(temporary.read_bytes()).hexdigest() != OFFICIAL_SHA256:
-            raise ValueError("official checkpoint checksum mismatch")
-        temporary.replace(args.out)
-    finally:
-        temporary.unlink(missing_ok=True)
-    print(args.out.resolve())
+    path = args.out or Path(f"runs/maia3/{args.model}.pt")
+    print(FOUNDATIONS[args.model].provision(path).resolve())
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ from maia3.utils import get_all_possible_moves, mirror_move
 
 from .encoding import encode_board, move_index, planes_from_arrays
 from .human_data import HumanPosition
+from .maia_foundation import FOUNDATIONS
 from .train import load_model
 
 UPSTREAM_REVISION = "1e13597c42d4858b7cfd7cfdae01e297263364b2"
@@ -51,9 +52,11 @@ class ResNetPolicy:
 
 
 class MaiaPolicy:
-    def __init__(self, checkpoint: str, device: str = "cpu"):
-        self.name = "maia3-5m"
-        self.cfg = parse_args(["--model", "maia3-5m", "--checkpoint-path", checkpoint,
+    def __init__(self, checkpoint: str, device: str = "cpu", model: str = "maia3-5m"):
+        if model not in FOUNDATIONS:
+            raise ValueError("unknown Maia-3 foundation")
+        self.name = model
+        self.cfg = parse_args(["--model", model, "--checkpoint-path", checkpoint,
                                "--device", device, "--no-use-amp", "--use-uci-history"])
         self.model = MAIA3Model(self.cfg).to(device)
         state = torch.load(checkpoint, map_location=device, weights_only=True)

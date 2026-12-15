@@ -22,7 +22,7 @@ def evaluate(policy, rows, familiar=None, temperature=1.0, batch_size=32) -> dic
     if not rows:
         raise ValueError("cannot benchmark an empty partition")
     groups = {"all": [], "opening": [], "middlegame": [], "endgame": [],
-              "familiar_opening": [], "unfamiliar_opening": []}
+              "familiar_opening": [], "unfamiliar_opening": [], "repeated": [], "novel": []}
     timings = []
     by_game = {}
     opening_actual, opening_predicted = {}, {}
@@ -37,10 +37,13 @@ def evaluate(policy, rows, familiar=None, temperature=1.0, batch_size=32) -> dic
             probs = probabilities(logits, temperature)
             rank = np.argsort(-probs)
             result = (int(rank[0] == target), int(target in rank[:3]), int(target in rank[:5]),
-                      -float(np.log(max(float(probs[target]), 1e-30))), float(probs[rank[0]]))
+                      -float(np.log(max(float(probs[target]), 1e-30))), float(probs[rank[0]]),
+                      1.0 / (int(np.flatnonzero(rank == target)[0]) + 1),
+                      float(np.square(probs).sum() - 2 * probs[target] + 1))
             groups["all"].append(result)
             by_game.setdefault(row.game_id, []).append(result)
             groups[row.phase].append(result)
+            groups["repeated" if row.key in (familiar or set()) else "novel"].append(result)
             if row.phase == "opening":
                 key = "familiar_opening" if row.key in (familiar or set()) else "unfamiliar_opening"
                 groups[key].append(result)
@@ -75,7 +78,9 @@ def summarize(values) -> dict:
         if len(part):
             ece += len(part) / len(data) * abs(part[:, 0].mean() - part[:, 4].mean())
     return {"positions": len(values), "top1": float(data[:, 0].mean()), "top3": float(data[:, 1].mean()),
-            "top5": float(data[:, 2].mean()), "nll": float(data[:, 3].mean()), "ece": float(ece)}
+            "top5": float(data[:, 2].mean()), "nll": float(data[:, 3].mean()), "ece": float(ece),
+            "mrr": float(data[:, 5].mean()) if data.shape[1] > 5 else None,
+            "brier": float(data[:, 6].mean()) if data.shape[1] > 6 else None}
 
 
 def total_variation(actual, predicted):
