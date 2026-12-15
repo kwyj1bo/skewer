@@ -145,6 +145,10 @@ export type BotMetrics = {
   modelFamily?: "resnet" | "maia3";
   conditioning?: { selfElo: number; opponentElo: number; history: number; timeInfo: boolean };
   split?: string;
+  train_games?: number; val_games?: number;
+  historical?: { genericFallback: boolean; alpha: number | null };
+  selectedValidation?: { top1: number; top3: number; nll: number };
+  neuralAcceptance?: { baseCalibratedNll: number; candidateCalibratedNll?: number };
   base_model: string; personal: boolean; games: number; train_positions: number; val_positions: number;
   base: { top1: number; top3: number; nll: number }; tuned: { top1: number; top3: number; nll: number };
   temperature: number;
@@ -163,6 +167,7 @@ export type BotInfo = {
   baseModel: string;
   engineVersion?: string;
   modelUrl?: string;
+  historyUrl?: string;
   coverage?: { timeClass: string; fullHistory: boolean; complete: boolean; fetchedGames: number; newGames: number };
   bot?: { id: number; playerId?: number; timeClass?: string; sha256?: string; baseModel: string; personal: boolean; games: number; positions: number; temperature: number; metrics: BotMetrics; createdAt: string };
   calibrationJob?: { kind: "ml.calibrate"; status: "queued" | "running" | "done" | "dead"; error?: string; updatedAt: string };

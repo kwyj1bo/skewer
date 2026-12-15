@@ -45,7 +45,8 @@ services:
     build: ./services/ml
     environment:
       DATABASE_URL: postgres://skewer:skewer@db:5432/skewer
-      MAIA3_CHECKPOINT: /checkpoints/maia3-5m.pt
+      MAIA3_MODEL: ${MAIA3_MODEL:-maia3-5m}
+      MAIA3_CHECKPOINT: /checkpoints/${MAIA3_MODEL:-maia3-5m}.pt
       MAIA3_STRATEGY: ${MAIA3_STRATEGY:-last2}
       MAIA3_EPOCHS: ${MAIA3_EPOCHS:-6}
     volumes:

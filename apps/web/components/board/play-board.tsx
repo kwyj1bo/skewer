@@ -10,7 +10,7 @@ import { formatEval, fullFen, playUci, replayGame, sideToMove, whiteShare } from
 import type { Phase } from "@/lib/bot/guard";
 import { choosePracticeMove } from "@/lib/bot/practice-policy";
 import { predict, type Prediction } from "@/lib/bot/model";
-import { humanReply } from "@/lib/bot/human-policy";
+import { humanPrediction, humanReply } from "@/lib/bot/human-policy";
 import type { BotInfo, BookMove, EngineLine } from "@/lib/types";
 import { modelCalibration } from "@/lib/opponent";
 
@@ -76,9 +76,11 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   // Which network plays for the opponent (or for "a player of this rating").
   const modelUrl = opponent ? (botInfo?.modelUrl ?? (botInfo?.baseModel.startsWith("base-") ? `/models/${botInfo.baseModel}.onnx` : null)) : `/models/base-${band}.onnx`;
   const temperature = botInfo?.bot?.temperature ?? 1;
+  const historyUrl = botInfo?.historyUrl;
+  const maiaModel = (botInfo?.bot?.baseModel ?? botInfo?.baseModel)?.startsWith("maia3-");
   const modelLabel = opponent
     ? botInfo?.bot?.personal ? `${opponent.username}'s ${botInfo.bot.metrics?.historyScope === "full_public" ? "personal" : "partial personal"} model`
-      : botInfo?.baseModel === "maia3-5m" ? "Generic Maia-3" : `a ${botInfo?.baseModel.replace("base-", "")}-band ResNet`
+      : maiaModel ? `Generic Maia-3 ${(botInfo?.bot?.baseModel ?? botInfo?.baseModel)?.split("-").at(-1)?.toUpperCase()}` : `a ${botInfo?.baseModel.replace("base-", "")}-band ResNet`
     : `a ${band}-level player`;
 
   const fen = line[cursor].fen;
@@ -96,7 +98,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
     selfElo: turn === opponent?.color ? conditioning.selfElo : conditioning.opponentElo,
     opponentElo: turn === opponent?.color ? conditioning.opponentElo : conditioning.selfElo,
   } : undefined, [conditioning, turn, opponent?.color]);
-  const humanSimulation = opponent?.modelFamily === "maia3" || botInfo?.bot?.baseModel === "maia3-5m"
+  const humanSimulation = opponent?.modelFamily === "maia3" || maiaModel
     || opponent?.practiceMode === "human" || opponent?.practiceMode === "raw" || opponent?.practiceMode === undefined;
 
   const push = useCallback((uci: string, by: Node["by"]) => {
@@ -163,9 +165,11 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
   useEffect(() => {
     if (!showHuman || gameOver || !modelUrl) return;
     let live = true;
-    predict(modelUrl, game, ratings).then((pred) => live && setHuman({ fen, url: modelUrl, pred })).catch(() => {});
+    humanPrediction(modelUrl, game, { ratings, temperature, historyUrl })
+      .then((pred) => live && setHuman({ fen, url: modelUrl, pred }))
+      .catch((error) => { if (live) setStatus(error instanceof Error ? error.message : "Could not load the human policy."); });
     return () => { live = false; };
-  }, [fen, game, gameOver, modelUrl, showHuman, ratings]);
+  }, [fen, game, gameOver, modelUrl, showHuman, ratings, temperature, historyUrl]);
 
   // In play mode, answer for the opponent when it is their move.
   useEffect(() => {
@@ -188,10 +192,10 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
       try {
         if (humanSimulation) {
           if (!modelUrl) throw new Error("The opponent model is not ready yet.");
-          const choice = await humanReply(modelUrl, game, { temperature, ratings });
+          const choice = await humanReply(modelUrl, game, { temperature, ratings, historyUrl: botInfo.historyUrl });
           if (stale()) return;
           if (!push(choice.move.lan, "bot")) throw new Error("The reply is no longer legal.");
-          setStatus(`${modelLabel} played ${choice.move.san} (${Math.round(choice.probability * 100)}% before temperature scaling). Human simulation: no opening override or Stockfish correction.`);
+          setStatus(`${modelLabel} played ${choice.move.san} (${Math.round(choice.probability * 100)}%${botInfo.historyUrl ? "" : " before temperature scaling"}). Human simulation: no opening override or Stockfish correction.`);
           return;
         }
         if (book) {
@@ -441,7 +445,7 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
             ) : undefined}>
               {humanPred ? (
                 <>
-                  {botInfo?.baseModel !== "maia3-5m" && <WDLBar wdl={humanPred.wdl} turn={turn} />}
+                  {!maiaModel && <WDLBar wdl={humanPred.wdl} turn={turn} />}
                   <ul className="mt-2 space-y-0.5">
                     {humanPred.moves.slice(0, 4).map((m) => (
                       <li key={uciOf(m.move)} className="flex items-center gap-2">
@@ -451,8 +455,8 @@ export default function PlayBoard({ initialFen, orientation = "white", opponent,
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-2 text-xs text-faint">{botInfo?.baseModel === "maia3-5m"
-                    ? "Learned move probabilities. Outcome predictions are hidden because personal-model outcomes have not been calibrated."
+                  <p className="mt-2 text-xs text-faint">{maiaModel
+                    ? `${historyUrl ? "Neural + historical probabilities after neural temperature scaling." : "Learned neural move probabilities before temperature scaling."} Outcome predictions are hidden because personal-model outcomes have not been calibrated.`
                     : "Moves this kind of player tends to choose, and how games from here usually end. Not the engine's opinion."}</p>
                 </>
               ) : !gameOver && <p className="text-muted">Loading model…</p>}

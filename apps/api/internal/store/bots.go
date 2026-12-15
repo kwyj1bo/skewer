@@ -11,17 +11,18 @@ import (
 
 // Bot is a trained opponent model (without its bytes).
 type Bot struct {
-	ID          int64           `json:"id"`
-	TimeClass   string          `json:"timeClass"`
-	PlayerID    int64           `json:"playerId"`
-	BaseModel   string          `json:"baseModel"`
-	Personal    bool            `json:"personal"`
-	Games       int             `json:"games"`
-	Positions   int             `json:"positions"`
-	Temperature float64         `json:"temperature"`
-	SHA256      string          `json:"sha256"`
-	Metrics     json.RawMessage `json:"metrics"`
-	CreatedAt   time.Time       `json:"createdAt"`
+	HasHistoricalPolicy bool            `json:"hasHistoricalPolicy"`
+	ID                  int64           `json:"id"`
+	TimeClass           string          `json:"timeClass"`
+	PlayerID            int64           `json:"playerId"`
+	BaseModel           string          `json:"baseModel"`
+	Personal            bool            `json:"personal"`
+	Games               int             `json:"games"`
+	Positions           int             `json:"positions"`
+	Temperature         float64         `json:"temperature"`
+	SHA256              string          `json:"sha256"`
+	Metrics             json.RawMessage `json:"metrics"`
+	CreatedAt           time.Time       `json:"createdAt"`
 }
 
 // BotJob is the state of the newest bot job for a player: bot.fetch while
@@ -48,11 +49,11 @@ func (s *Store) LatestBotForFamily(ctx context.Context, playerID int64, tc, fami
 		tc = "all"
 	}
 	var b Bot
-	err := s.Pool.QueryRow(ctx, `SELECT id, player_id, time_class, base_model, personal, games, positions, temperature, sha256, metrics, created_at
+	err := s.Pool.QueryRow(ctx, `SELECT id, player_id, time_class, base_model, personal, games, positions, temperature, sha256, metrics, created_at, historical_policy IS NOT NULL
 		FROM bot_models WHERE player_id = $1 AND time_class=$2
-		AND ($3='' OR ($3='maia3' AND base_model='maia3-5m') OR ($3='resnet' AND base_model<>'maia3-5m'))
+		AND ($3='' OR ($3='maia3' AND base_model LIKE 'maia3-%') OR ($3='resnet' AND base_model NOT LIKE 'maia3-%'))
 		ORDER BY created_at DESC,id DESC LIMIT 1`, playerID, tc, family).
-		Scan(&b.ID, &b.PlayerID, &b.TimeClass, &b.BaseModel, &b.Personal, &b.Games, &b.Positions, &b.Temperature, &b.SHA256, &b.Metrics, &b.CreatedAt)
+		Scan(&b.ID, &b.PlayerID, &b.TimeClass, &b.BaseModel, &b.Personal, &b.Games, &b.Positions, &b.Temperature, &b.SHA256, &b.Metrics, &b.CreatedAt, &b.HasHistoricalPolicy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, ErrNotFound
 	}
@@ -72,7 +73,7 @@ func (s *Store) BotModel(ctx context.Context, id int64) ([]byte, string, error) 
 
 func (s *Store) IsMaiaBot(ctx context.Context, id int64) (bool, error) {
 	var maia bool
-	err := s.Pool.QueryRow(ctx, `SELECT base_model='maia3-5m' FROM bot_models WHERE id=$1`, id).Scan(&maia)
+	err := s.Pool.QueryRow(ctx, `SELECT base_model LIKE 'maia3-%' FROM bot_models WHERE id=$1`, id).Scan(&maia)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrNotFound
 	}

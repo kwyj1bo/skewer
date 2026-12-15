@@ -79,6 +79,9 @@ func (s *Server) handleGetBot(w http.ResponseWriter, r *http.Request) {
 	if b, err := s.store.LatestBotForFamily(r.Context(), p.ID, r.URL.Query().Get("timeClass"), family); err == nil {
 		out["bot"] = b
 		out["modelUrl"] = fmt.Sprintf("/api/bots/%d.onnx", b.ID)
+		if b.HasHistoricalPolicy {
+			out["historyUrl"] = fmt.Sprintf("/api/bots/%d/history", b.ID)
+		}
 		if j, err := s.store.LatestCalibrationJob(r.Context(), b.ID); err == nil {
 			out["calibrationJob"] = j
 		}

@@ -10,9 +10,10 @@ from pathlib import Path
 import psycopg
 
 from .human_data import load_games
-from .human_policy import OFFICIAL_SHA256, UPSTREAM_REVISION, WEIGHT_REVISION, MaiaPolicy
+from .human_policy import UPSTREAM_REVISION, MaiaPolicy
 from .jobs import Permanent, check_claim
 from .maia_experiment import personalize
+from .maia_foundation import FOUNDATIONS
 from .maia_training import TrainingConfig
 
 
@@ -22,11 +23,17 @@ def handle_maia_bot(dsn: str):
         time_class = job.payload.get("timeClass", "all")
         if type(player_id) is not int or player_id <= 0:
             raise Permanent("invalid playerId")
+        model_name = os.environ.get("MAIA3_MODEL", "maia3-5m")
+        if model_name not in FOUNDATIONS:
+            raise Permanent("unknown MAIA3_MODEL")
+        foundation = FOUNDATIONS[model_name]
         checkpoint = os.environ.get("MAIA3_CHECKPOINT", "")
         if not checkpoint or not Path(checkpoint).is_file():
-            raise Permanent("MAIA3_CHECKPOINT must point to the official, locally provisioned 5M checkpoint")
-        if hashlib.sha256(Path(checkpoint).read_bytes()).hexdigest() != OFFICIAL_SHA256:
-            raise Permanent("Maia-3 base checkpoint does not match the pinned official 5M SHA-256")
+            raise Permanent("MAIA3_CHECKPOINT must point to an official, locally provisioned checkpoint")
+        try:
+            foundation.verify(Path(checkpoint))
+        except ValueError as exc:
+            raise Permanent(str(exc)) from exc
         config = TrainingConfig(strategy=os.environ.get("MAIA3_STRATEGY", "last2"),
                                 epochs=int(os.environ.get("MAIA3_EPOCHS", "6")))
         config.validate()
@@ -57,23 +64,25 @@ def handle_maia_bot(dsn: str):
                     raise Permanent("training job lost its claim")
 
             progress({"stage": "loading", "completed": 0, "total": 1})
-            policy = MaiaPolicy(checkpoint)
+            policy = MaiaPolicy(checkpoint, model=model_name)
             with tempfile.TemporaryDirectory() as tmp:
                 metrics = personalize(policy, games, Path(tmp), config, progress)
                 blob = (Path(tmp) / "personal.onnx").read_bytes()
+                history_path = Path(tmp) / "history.json"
+                history_artifact = history_path.read_text() if history_path.exists() else None
             metrics.update({"timeClass": time_class, "historyScope": "full_public" if job.payload.get("fullHistory") else "recent",
                             "coverage": coverage, "dataset_limited": False,
-                            "source": {"codeRevision": UPSTREAM_REVISION, "weightRevision": WEIGHT_REVISION,
+                            "source": {"codeRevision": UPSTREAM_REVISION, "weightRevision": foundation.revision,
                                        "checkpointSha256": hashlib.sha256(Path(checkpoint).read_bytes()).hexdigest()}})
             with psycopg.connect(dsn) as conn:
                 check_claim(conn, job)
                 conn.execute(
                     """INSERT INTO bot_models(player_id,base_model,personal,games,positions,temperature,onnx,sha256,
-                                              metrics,time_class,training_job_id)
-                       VALUES(%s,'maia3-5m',%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                                              metrics,time_class,training_job_id,historical_policy)
+                       VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        ON CONFLICT(training_job_id) DO NOTHING""",
-                    (player_id, metrics["personal"], metrics["games"], metrics["loaded_positions"], metrics["temperature"],
-                     blob, hashlib.sha256(blob).hexdigest(), json.dumps(metrics, allow_nan=False), time_class, job.id),
+                    (player_id, model_name, metrics["personal"], metrics["games"], metrics["loaded_positions"], metrics["temperature"],
+                     blob, hashlib.sha256(blob).hexdigest(), json.dumps(metrics, allow_nan=False), time_class, job.id, history_artifact),
                 )
                 conn.commit()
             progress({"stage": "ready", "completed": 1, "total": 1})
