@@ -1,0 +1,178 @@
+{
+  "hardware": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "architecture": "arm64",
+  "browser": "Playwright Chromium headless shell 1259",
+  "workers": 1,
+  "models": {
+    "maia3-23m": {
+      "onnxBytes": 91181104,
+      "onnxSha256": "e200ca66b52f64ed4f104e5ed5ea36f2829ab5ae4cbac8fd0cb3d2d0e13e7d72",
+      "result": {
+        "startTime": "2026-12-15T15:54:02.161Z",
+        "suiteElapsedMilliseconds": 11082.434000000001,
+        "passed": 4,
+        "failed": 0,
+        "tests": [
+          {
+            "project": "desktop",
+            "name": "real Maia ONNX without history replies without Stockfish or an opening override",
+            "status": "passed",
+            "elapsedMilliseconds": 2347
+          },
+          {
+            "project": "mobile",
+            "name": "real Maia ONNX without history replies without Stockfish or an opening override",
+            "status": "passed",
+            "elapsedMilliseconds": 2250
+          },
+          {
+            "project": "desktop",
+            "name": "real Maia ONNX with historical mixture replies without Stockfish or an opening override",
+            "status": "passed",
+            "elapsedMilliseconds": 2177
+          },
+          {
+            "project": "mobile",
+            "name": "real Maia ONNX with historical mixture replies without Stockfish or an opening override",
+            "status": "passed",
+            "elapsedMilliseconds": 2142
+          }
+        ]
+      }
+    },
+    "maia3-79m": {
+      "onnxBytes": 311883913,
+      "onnxSha256": "f41d58fab2cc343cbdc65ee086532fe12fce1135c0cb5198493111948859f285",
+      "result": {
+        "startTime": "2026-12-15T15:54:22.261Z",
+        "suiteElapsedMilliseconds": 14160.627,
+        "passed": 4,
+        "failed": 0,
+        "tests": [
+          {
+            "project": "desktop",
+            "name": "real Maia ONNX without history replies without Stockfish or an opening override",
+            "status": "passed",
+            "elapsedMilliseconds": 3282
+          },
+          {
+            "project": "mobile",
+            "name": "real Maia ONNX without history replies without Stockfish or an opening override",
+            "status": "passed",
+            "elapsedMilliseconds": 2951
+          },
+          {
+            "project": "desktop",
+            "name": "real Maia ONNX with historical mixture replies without Stockfish or an opening override",
+            "status": "passed",
+            "elapsedMilliseconds": 2862
+          },
+          {
+            "project": "mobile",
+            "name": "real Maia ONNX with historical mixture replies without Stockfish or an opening override",
+            "status": "passed",
+            "elapsedMilliseconds": 2911
+          }
+        ]
+      }
+    }
+  },
+  "control5m": {
+    "startTime": "2026-12-15T15:52:39.362Z",
+    "suiteElapsedMilliseconds": 3364.8160000000003,
+    "passed": 1,
+    "failed": 0,
+    "tests": [
+      {
+        "project": "desktop",
+        "name": "real Maia ONNX without history replies without Stockfish or an opening override",
+        "status": "passed",
+        "elapsedMilliseconds": 1981
+      }
+    ]
+  },
+  "initialHarnessFailure": {
+    "23m": {
+      "startTime": "2026-12-15T15:51:46.484Z",
+      "suiteElapsedMilliseconds": 8276.046,
+      "passed": 0,
+      "failed": 4,
+      "tests": [
+        {
+          "project": "desktop",
+          "name": "real Maia ONNX without history replies without Stockfish or an opening override",
+          "status": "failed",
+          "elapsedMilliseconds": 1570
+        },
+        {
+          "project": "mobile",
+          "name": "real Maia ONNX without history replies without Stockfish or an opening override",
+          "status": "failed",
+          "elapsedMilliseconds": 1176
+        },
+        {
+          "project": "desktop",
+          "name": "real Maia ONNX with historical mixture replies without Stockfish or an opening override",
+          "status": "failed",
+          "elapsedMilliseconds": 1193
+        },
+        {
+          "project": "mobile",
+          "name": "real Maia ONNX with historical mixture replies without Stockfish or an opening override",
+          "status": "failed",
+          "elapsedMilliseconds": 1157
+        }
+      ]
+    },
+    "79m": {
+      "startTime": "2026-12-15T15:52:17.928Z",
+      "suiteElapsedMilliseconds": 9780.53,
+      "passed": 0,
+      "failed": 4,
+      "tests": [
+        {
+          "project": "desktop",
+          "name": "real Maia ONNX without history replies without Stockfish or an opening override",
+          "status": "failed",
+          "elapsedMilliseconds": 2177
+        },
+        {
+          "project": "mobile",
+          "name": "real Maia ONNX without history replies without Stockfish or an opening override",
+          "status": "failed",
+          "elapsedMilliseconds": 1530
+        },
+        {
+          "project": "desktop",
+          "name": "real Maia ONNX with historical mixture replies without Stockfish or an opening override",
+          "status": "failed",
+          "elapsedMilliseconds": 1982
+        },
+        {
+          "project": "mobile",
+          "name": "real Maia ONNX with historical mixture replies without Stockfish or an opening override",
+          "status": "failed",
+          "elapsedMilliseconds": 1558
+        }
+      ]
+    },
+    "confirmedCause": "Chromium DevTools pipe rejected a base64 route.fulfill message above 104857600 bytes. Debug log: Too large read data is pending; Connection closed, not enough capacity.",
+    "classification": "test transport limitation, not model inference failure"
+  },
+  "method": "Unchanged Maia E2E assertions in a temporary scratch copy. Replace binary route.fulfill with HTTP 302 to a local server serving the actual ONNX bytes. Models never copied into public assets.",
+  "assertions": [
+    "Real browser ONNX reply",
+    "Stockfish request count zero",
+    "Dominant a3 opening override ignored",
+    "Historical mixture f3 reply when enabled",
+    "Legal single-ply PGN export",
+    "No horizontal overflow"
+  ],
+  "limitations": [
+    "Mobile uses Chromium device emulation on this Mac, not physical iOS Safari.",
+    "One reply from the starting position per test; no long-game, sustained-memory, or network deployment benchmark.",
+    "Metadata fixture labels 5M; actual bytes loaded were 23M or 79M as recorded below.",
+    "Reported elapsed times include browser, app, model download, and assertions; they are not isolated inference latency.",
+    "Quantized models were not tested in browsers."
+  ]
+}

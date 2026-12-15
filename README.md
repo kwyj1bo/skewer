@@ -73,7 +73,7 @@ On an Apple M5 (10 cores, 24 GB), Stockfish 19, 6 batch engines, depth 12, deep 
 | Deep check over 5 reports | 174 reported mistakes searched again; 5 (2.9%) not confirmed at depth 18; 98 puzzles |
 | Deep check run again | 0 engine searches (multi-line cache) |
 
-Model numbers (human-move networks, int8 export, opening retrieval) are in [docs/results.md](docs/results.md).
+Model numbers (human-move networks, int8 export, opening retrieval) are in [docs/results.md](docs/results.md). The [personalization study and final results](docs/personalization-results.md) compare Maia-3 sizes, training-only history, adapters, export costs, and browser checks. Final paired move-match gains range from 5.58 to 16.38 percentage points over generic 5M in five cohorts.
 
 ## How it is built
 
